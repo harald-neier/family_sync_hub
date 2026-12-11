@@ -1,4 +1,5 @@
-﻿import 'dart:async';
+import 'dart:async';
+import 'package:qr_flutter/qr_flutter.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
@@ -9,6 +10,7 @@ class HubApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) => MaterialApp(
     title: 'Family Sync Hub',
+    debugShowCheckedModeBanner: false,
     theme: ThemeData(colorSchemeSeed: Colors.teal, useMaterial3: true),
     home: const Dashboard(),
   );
@@ -46,7 +48,7 @@ class _DashboardState extends State<Dashboard> {
     catch (e) { if (mounted) setState(() => error = e.toString()); }
     finally { if (mounted) setState(() => busy = false); }
   }
-  Widget field(String name, Object? value) => ListTile(dense: true, title: Text(name), trailing: FlexibleValue(value: '${value ?? "â€“"}'));
+  Widget field(String name, Object? value) => ListTile(dense: true, title: Text(name), trailing: FlexibleValue(value: '${value ?? "–"}'));
   @override
   Widget build(BuildContext context) {
     final running = status['running'] == true;
@@ -55,11 +57,11 @@ class _DashboardState extends State<Dashboard> {
     final issue = status['error'] as String? ?? '';
     return Scaffold(
       appBar: AppBar(title: const Text('Family Sync Hub')),
-      body: ListView(padding: const EdgeInsets.all(16), children: [
-        const Text('Version 0.1.0'),
+      body: SafeArea(top: false, child: ListView(padding: const EdgeInsets.all(16), children: [
+        const Text('Version 0.2.1'),
         Card(child: Column(children: [
-          ListTile(leading: Icon(running ? Icons.check_circle : Icons.stop_circle, color: running ? Colors.teal : Colors.grey), title: Text(running ? (ip.isEmpty ? 'Dienst aktiv â€“ Server wartet' : 'Hub aktiv') : 'Hub gestoppt')),
-          field('WLAN-IP', ip.isEmpty ? 'â€“' : ip),
+          ListTile(leading: Icon(running ? Icons.check_circle : Icons.stop_circle, color: running ? Colors.teal : Colors.grey), title: Text(running ? (ip.isEmpty ? 'Dienst aktiv – Server wartet' : 'Hub aktiv') : 'Hub gestoppt')),
+          field('WLAN-IP', ip.isEmpty ? '–' : ip),
           field('Port', 8765), field('mDNS', status['discovery']),
           field('Laufzeit', '${status['uptime'] ?? 0} s'), field('HTTP-Anfragen', status['requests'] ?? 0),
           field('Akkuoptimierung', status['batteryExempt'] == true ? 'Ausgenommen' : 'Nicht ausgenommen'),
@@ -68,13 +70,45 @@ class _DashboardState extends State<Dashboard> {
         if (error.isNotEmpty) Text(error, style: TextStyle(color: Theme.of(context).colorScheme.error)),
         const SizedBox(height: 12),
         FilledButton.icon(onPressed: busy ? null : () => command(running ? 'stop' : 'start'), icon: Icon(running ? Icons.stop : Icons.play_arrow), label: Text(running ? 'Hub stoppen' : 'Hub starten')),
-        OutlinedButton(onPressed: busy ? null : () => command('battery'), child: const Text('Akku-Einstellungen Ã¶ffnen')),
-        if (ip.isNotEmpty) SelectableText('http://$ip:8765/api/v1/health'),
+        OutlinedButton(onPressed: busy ? null : () => command('battery'), child: const Text('Akku-Einstellungen öffnen')),
+        if (ip.isNotEmpty) SelectableText('https://$ip:8765/api/v1/health'),
+        OutlinedButton(onPressed: running && ip.isNotEmpty ? () async {
+          try {
+            final payload = await channel.invokeMethod<String>('pairing');
+            if (!context.mounted || payload == null) return;
+            await showDialog<void>(context: context, builder: (context) => AlertDialog(
+              title: const Text('Gerät koppeln'),
+              content: Column(mainAxisSize: MainAxisSize.min, children: [
+                QrImageView(data: payload, size: 220),
+                const Text('Einmalig gültig, 5 Minuten.'),
+                SelectableText(payload),
+              ]),
+              actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('Schließen'))],
+            ));
+          } catch (e) { if (mounted) setState(() => error = e.toString()); }
+        } : null, child: const Text('Gerät koppeln')),
+        field('Hub-ID', status['hubId']),
+        const Text('Gekoppelte Geräte'),
+        for (final device in (status['devices'] as List? ?? [])) ListTile(
+          title: Text('${device['name']}'), subtitle: Text('${device['apps']}'),
+          trailing: IconButton(icon: const Icon(Icons.delete_outline), onPressed: () async {
+            await channel.invokeMethod<void>('revoke', device['id']); await refresh();
+          }),
+          onTap: () async {
+            final selected = <String>{...('${device['apps']}').split(',').where((s) => s.isNotEmpty)};
+            final saved = await showDialog<bool>(context: context, builder: (context) => StatefulBuilder(builder: (context, update) => AlertDialog(
+              title: const Text('App-Freigaben'), content: Column(mainAxisSize: MainAxisSize.min, children: [
+                for (final app in ['voc_wizard', 'kuechenzauber', 'kuehlschrank']) CheckboxListTile(title: Text(app), value: selected.contains(app), onChanged: (v) => update(() { if (v == true) { selected.add(app); } else { selected.remove(app); } })),
+              ]), actions: [TextButton(onPressed: () => Navigator.pop(context, true), child: const Text('Speichern'))],
+            )));
+            if (saved == true) { await channel.invokeMethod<void>('permissions', {'id': device['id'], 'apps': selected.join(',')}); await refresh(); }
+          },
+        ),
         const SizedBox(height: 16),
         Text('Ereignisprotokoll', style: Theme.of(context).textTheme.titleLarge),
         if (events.isEmpty) const Text('Noch keine Ereignisse'),
         for (final event in events) Padding(padding: const EdgeInsets.symmetric(vertical: 4), child: Text('$event')),
-      ]),
+      ])),
     );
   }
 }
@@ -84,4 +118,3 @@ class FlexibleValue extends StatelessWidget {
   @override
   Widget build(BuildContext context) => ConstrainedBox(constraints: const BoxConstraints(maxWidth: 180), child: Text(value, textAlign: TextAlign.end));
 }
-

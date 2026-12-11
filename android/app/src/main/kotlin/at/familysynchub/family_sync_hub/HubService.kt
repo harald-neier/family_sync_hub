@@ -1,4 +1,4 @@
-﻿package at.familysynchub.family_sync_hub
+package at.familysynchub.family_sync_hub
 
 import android.app.*
 import android.content.Intent
@@ -51,10 +51,10 @@ class HubService : Service() {
             if (ip.isEmpty() && server == null) { HubState.error = "Warte auf WLAN"; return }
             closeNetwork()
             if (address == null) { HubState.error = "Warte auf WLAN"; return }
-            server = HubHttpServer(address).also { it.start() }
+            server = HubHttpServer(address, HubSecurity(this)).also { it.start() }
             HubState.ip = ip
             HubState.error = ""
-            HubState.log("HTTP erreichbar: $ip:8765")
+            HubState.log("HTTPS erreichbar: $ip:8765")
             advertise()
         } catch (e: Exception) { closeNetwork(); HubState.error = e.message ?: "Netzwerkfehler"; HubState.log(HubState.error) }
     }
@@ -66,7 +66,7 @@ class HubService : Service() {
             override fun onUnregistrationFailed(info: NsdServiceInfo, code: Int) { HubState.log("mDNS Abmeldung: $code") }
         }
         registration = listener
-        HubState.discovery = "Registrierung lÃ¤uft"
+        HubState.discovery = "Registrierung läuft"
         nsd.registerService(NsdServiceInfo().apply { serviceName = "Family Sync Hub"; serviceType = "_familysync._tcp."; port = 8765 }, NsdManager.PROTOCOL_DNS_SD, listener)
     }
     private fun closeNetwork() {
@@ -81,4 +81,3 @@ class HubService : Service() {
         stopForeground(true); super.onDestroy()
     }
 }
-

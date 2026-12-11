@@ -1,11 +1,11 @@
-package at.familysynchub.family_sync_hub
+﻿package at.familysynchub.family_sync_hub
 
 import java.net.*
 import java.util.concurrent.*
 import org.json.JSONObject
 
-class HubHttpServer(private val address: InetAddress) {
-    private val socket = ServerSocket()
+class HubHttpServer(private val address: InetAddress, private val security: HubSecurity) {
+    private val socket = security.socket()
     private val workers = ThreadPoolExecutor(4, 4, 0, TimeUnit.SECONDS, ArrayBlockingQueue(8))
     private val clients = ConcurrentHashMap.newKeySet<Socket>()
     fun start() {
@@ -14,7 +14,7 @@ class HubHttpServer(private val address: InetAddress) {
             while (!socket.isClosed) {
                 try {
                     val client = socket.accept(); clients.add(client)
-                    try { workers.execute { try { handle(client) } catch (_: Exception) {} finally { clients.remove(client); client.close() } } }
+                    try { workers.execute { try { handle(client) } catch (e: Exception) { HubState.log("HTTPS: ${e.javaClass.simpleName}: ${e.message}"); android.util.Log.e("FamilySyncHub", "HTTPS error", e) } finally { clients.remove(client); client.close() } } }
                     catch (_: RejectedExecutionException) { clients.remove(client); client.close() }
                 } catch (_: Exception) { if (socket.isClosed) break }
             }
@@ -36,15 +36,34 @@ class HubHttpServer(private val address: InetAddress) {
         if (parts.size != 3) return
         HubState.requests.incrementAndGet()
         val path = parts[1]
-        val code = if (parts[0] != "GET") "405 Method Not Allowed" else if (path == "/api/v1/health" || path == "/api/v1/status") "200 OK" else "404 Not Found"
-        val json = JSONObject()
+        var code = if (parts[0] != "GET") "405 Method Not Allowed" else if (path == "/api/v1/health" || path == "/api/v1/status") "200 OK" else "404 Not Found"
+        var json = JSONObject()
+        val headers = header.toString("US-ASCII").split("\r\n").drop(1).mapNotNull { line ->
+            val i = line.indexOf(':'); if (i < 0) null else line.substring(0,i).lowercase() to line.substring(i+1).trim()
+        }.toMap()
+        if (parts[0] == "POST" && path == "/api/v1/pair") {
+            val n = headers["content-length"]?.toIntOrNull() ?: 0
+            if (n in 1..2048 && !headers.containsKey("transfer-encoding")) {
+                val bytes = ByteArray(n); java.io.DataInputStream(input).readFully(bytes)
+                val request = JSONObject(String(bytes, Charsets.UTF_8))
+                val paired = security.pair(request.optString("code"), request.optString("name"))
+                if (paired != null) { json = paired; code = "201 Created" } else code = "403 Forbidden"
+            } else code = "400 Bad Request"
+        } else if (parts[0] == "GET" && path == "/api/v1/device") {
+            val device = security.device(headers["authorization"]?.removePrefix("Bearer ") ?: "")
+            if (device != null) { json = device; code = "200 OK" } else code = "403 Forbidden"
+        } else if (parts[0] == "GET" && path.startsWith("/api/v1/access/")) {
+            val app = path.substringAfterLast('/')
+            code = if (security.authorized(headers["authorization"]?.removePrefix("Bearer ") ?: "", app)) "200 OK" else "403 Forbidden"
+        }
         if (code.startsWith("200")) {
-            json.put("status", "ok").put("name", "Family Sync Hub").put("version", "0.1.0")
+            json.put("status", "ok").put("name", "Family Sync Hub").put("version", "0.2.1")
             if (path.endsWith("status")) json.put("uptime", HubState.snapshot()["uptime"]).put("requests", HubState.requests.get())
-        } else json.put("error", code)
+        } else if (!code.startsWith("201")) json.put("error", code)
         val body = json.toString().toByteArray(Charsets.UTF_8)
         val output = client.getOutputStream()
         output.write("HTTP/1.1 $code\r\nContent-Type: application/json\r\nContent-Length: ${body.size}\r\nConnection: close\r\nCache-Control: no-store\r\n\r\n".toByteArray(Charsets.US_ASCII)); output.write(body); output.flush()
     }
     fun close() { try { socket.close() } catch (_: Exception) {}; workers.shutdownNow(); clients.forEach { try { it.close() } catch (_: Exception) {} }; clients.clear() }
 }
+
