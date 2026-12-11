@@ -1,17 +1,3 @@
-# family_sync_hub
-
-A new Flutter project.
-
-## Getting Started
-
-This project is a starting point for a Flutter application.
-
-A few resources to get you started if this is your first Flutter project:
-
-- [Learn Flutter](https://docs.flutter.dev/get-started/learn-flutter)
-- [Write your first Flutter app](https://docs.flutter.dev/get-started/codelab)
-- [Flutter learning resources](https://docs.flutter.dev/reference/learning-resources)
-
-For help getting started with Flutter development, view the
-[online documentation](https://docs.flutter.dev/), which offers tutorials,
-samples, guidance on mobile development, and a full API reference.
+# Family Sync Hub 0.1.0
+Overlay for the existing Flutter Android project. Extract into project root, replacing existing files. Run `powershell -ExecutionPolicy Bypass -File .\build_apps.ps1`.
+Flutter UI communicates with native Kotlin foreground service via MethodChannel. Server binds to the detected Wi-Fi IPv4 address, with network polling every 3 seconds. Android NsdManager advertises `_familysync._tcp.`. No authentication or encryption: use only on trusted test WLAN, no private data. No persistent storage or boot autostart. Event log is in memory. Android may suspend or kill the process; test with screen locked and battery optimization disabled. No wake lock in this initial version. Android local network permission changes may require further adaptation depending on OS/target SDK. mDNS registration is not a guarantee of discoverability; verify using a separate DNS-SD browser. Test HTTP with ` .\tools\test_hub.ps1 -HubIp 192.168.1.105` (replace IP). Build and device tests must be run locally; not verified in the creation environment.
