@@ -49,3 +49,9 @@ app.*.map.json
 
 # Generated APK files
 *.apk
+
+# Generated Flutter package files
+**/build/
+**/.dart_tool/
+
+/packages/family_sync_client/pubspec.lock

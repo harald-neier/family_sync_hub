@@ -57,7 +57,7 @@ class HubHttpServer(private val address: InetAddress, private val security: HubS
             code = if (security.authorized(headers["authorization"]?.removePrefix("Bearer ") ?: "", app)) "200 OK" else "403 Forbidden"
         }
         if (code.startsWith("200")) {
-            json.put("status", "ok").put("name", "Family Sync Hub").put("version", "0.2.1")
+            json.put("status", "ok").put("name", "Family Sync Hub").put("version", "0.2.2")
             if (path.endsWith("status")) json.put("uptime", HubState.snapshot()["uptime"]).put("requests", HubState.requests.get())
         } else if (!code.startsWith("201")) json.put("error", code)
         val body = json.toString().toByteArray(Charsets.UTF_8)
