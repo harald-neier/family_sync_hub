@@ -24,6 +24,7 @@ class FamilySyncClient {
   final FlutterSecureStorage _storage;
   final String _storageKey;
   Map<String, dynamic>? _config;
+  String get pairingIdentity => '${_config!['hubId']}.${_config!['id']}';
   bool get isPaired => _config != null;
   String? get host => _config?['host'] as String?;
   Future<void> initialize() async {

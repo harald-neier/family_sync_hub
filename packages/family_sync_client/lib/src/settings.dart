@@ -4,6 +4,7 @@ import 'dart:math';
 import 'package:material_ui/material_ui.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 import 'client.dart';
+import 'offline.dart';
 
 class FamilySyncSettingsPage extends StatefulWidget {
   const FamilySyncSettingsPage({super.key, required this.client, this.diagnostics = false});
@@ -46,6 +47,69 @@ class _FamilySyncSettingsPageState extends State<FamilySyncSettingsPage> {
       if (e['status'] == 'applied' && e['recordId'] == pushRecord.text && mounted) pushRevision.text = '${e['revision']}';
     }
   }
+  final offlineScopes = <String, OfflineScope>{};
+  OfflineScope get offline => offlineScopes.putIfAbsent('${client.pairingIdentity}/${scope.text.trim()}', () => OfflineScope(client, scope.text.trim()));
+  List<Map<String,dynamic>> offlineConflicts = [];
+  Map<String,dynamic> offlineRecords = {};
+  bool conflictsLoaded = false;
+  int? offlineCursor;
+  int offlinePending = 0;
+  String offlineLastSync = 'Noch nie';
+  void clearConflicts() {
+    offlineConflicts = [];
+    offlineRecords = {};
+    conflictsLoaded = false;
+    offlineCursor = null;
+    offlinePending = 0;
+    offlineLastSync = 'Noch nie';
+  }
+  String conflictValue(Map? item) {
+    if (item == null) return 'Kein Datensatz bekannt';
+    if (item['deleted'] == true) return 'Gelöscht';
+    final payload = item['payload'];
+    if (payload is Map && payload.length == 1 && payload.containsKey('value')) {
+      return '${payload['value']}';
+    }
+    return const JsonEncoder.withIndent('  ').convert(payload);
+  }
+  Widget conflictCard(Map<String,dynamic> item) {
+    final remote = offlineRecords['${item['collection']}/${item['recordId']}'] as Map?;
+    return Card(child: Padding(padding: const EdgeInsets.all(12), child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text('${item['collection']} / ${item['recordId']}'),
+        const Divider(),
+        const Text('Lokaler Wert'),
+        SelectableText(conflictValue(item)),
+        Text('Basisrevision: ${item['baseRevision']}'),
+        const Divider(),
+        const Text('Hub-Wert (zuletzt synchronisiert)'),
+        SelectableText(conflictValue(remote)),
+        Text('Revision: ${remote?['revision'] ?? 'unbekannt'}'),
+        FilledButton(onPressed: busy ? null : () => run(() async {
+          await offline.resolve(item['changeId'] as String, keepLocal: true);
+          await showOffline();
+        }), child: const Text('Lokalen Wert behalten')),
+        OutlinedButton(onPressed: busy ? null : () => run(() async {
+          await offline.resolve(item['changeId'] as String, keepLocal: false);
+          await showOffline();
+        }), child: const Text('Hub-Wert behalten')),
+      ],
+    )));
+  }
+  Future<void> showOffline({bool diagnosticOutput = true}) async {
+    final state = await offline.snapshot();
+    offlineConflicts = (state['conflicts'] as List).map((e) => Map<String,dynamic>.from(e as Map)).toList();
+    offlineRecords = Map<String,dynamic>.from(state['records'] as Map);
+    conflictsLoaded = true;
+    offlineCursor = state['cursor'] as int;
+    offlinePending = (state['pending'] as List).length;
+    final lastSync = DateTime.tryParse('${state['lastSync']}')?.toLocal();
+    offlineLastSync = lastSync == null ? 'Noch nie' : lastSync.toString().substring(0, 19);
+    if (!diagnosticOutput) return;
+    output = const JsonEncoder.withIndent('  ').convert(state);
+    status = 'Offline: ${(state['pending'] as List).length} offen, ${(state['conflicts'] as List).length} Konflikte';
+  }
   String output = '';
   String status = 'Nicht gekoppelt';
   String apps = '';
@@ -57,7 +121,13 @@ class _FamilySyncSettingsPageState extends State<FamilySyncSettingsPage> {
   @override
   void dispose() { name.dispose(); scope.dispose(); record.dispose(); revision.dispose(); value.dispose(); cursor.dispose(); batch.dispose(); pushValue.dispose(); pushRecord.dispose(); pushRevision.dispose(); super.dispose(); }
   Future<void> load() async {
-    try { await client.initialize(); if (client.isPaired) await check(); }
+    try {
+      await client.initialize();
+      if (client.isPaired) {
+        if (widget.diagnostics) await showOffline(diagnosticOutput: false);
+        await check();
+      }
+    }
     catch (e) { status = '$e'; }
     finally { if (mounted) setState(() => busy = false); }
   }
@@ -78,17 +148,40 @@ class _FamilySyncSettingsPageState extends State<FamilySyncSettingsPage> {
     await run(() async {
       final result = await client.pair(raw, deviceName);
       status = 'Verbunden'; apps = result.apps; appsKnown = true;
+      if (widget.diagnostics) await showOffline(diagnosticOutput: false);
     });
   }
   @override
   Widget build(BuildContext context) => Scaffold(appBar: AppBar(title: const Text('Family Sync Client')), body: SafeArea(top: false, child: ListView(padding: const EdgeInsets.all(16), children: [
     Card(child: ListTile(title: Text(status), subtitle: Text(!client.isPaired ? 'Noch kein Hub' : 'Hub: ${client.host}'))),
     if (!client.isPaired) ...[TextField(controller: name, decoration: const InputDecoration(labelText: 'Gerätename')), FilledButton(onPressed: busy ? null : pair, child: const Text('QR-Code scannen'))],
-    if (client.isPaired) ...[FilledButton(onPressed: busy ? null : () => run(check), child: const Text('Verbindung prüfen')), Text('App-Freigaben (zuletzt geprüft): ${!appsKnown ? 'Noch nicht geprüft' : (apps.isEmpty ? 'Keine' : apps)}'), OutlinedButton(onPressed: busy ? null : () => run(() async { await client.forget(); status = 'Nicht gekoppelt'; apps = ''; appsKnown = false; }), child: const Text('Kopplung lokal entfernen'))],
+    if (client.isPaired) ...[FilledButton(onPressed: busy ? null : () => run(check), child: const Text('Verbindung prüfen')), Text('App-Freigaben (zuletzt geprüft): ${!appsKnown ? 'Noch nicht geprüft' : (apps.isEmpty ? 'Keine' : apps)}'), OutlinedButton(onPressed: busy ? null : () => run(() async { await client.forget(); clearConflicts(); status = 'Nicht gekoppelt'; apps = ''; appsKnown = false; }), child: const Text('Kopplung lokal entfernen'))],
     if (widget.diagnostics && client.isPaired) ...[
       const Divider(),
       const Text('Datenbereich (kuehlschrank)'),
-      TextField(controller: scope, enabled: !busy, onChanged: (_) { setState(() { cursor.text = '0'; revision.text = '0'; output = ''; pending.clear(); lastPush = null; pushRecord.clear(); pushRevision.text = '0'; }); }, decoration: const InputDecoration(labelText: 'Scope-ID')),
+      TextField(controller: scope, enabled: !busy, onChanged: (_) { setState(() { clearConflicts(); cursor.text = '0'; revision.text = '0'; output = ''; pending.clear(); lastPush = null; pushRecord.clear(); pushRevision.text = '0'; }); }, decoration: const InputDecoration(labelText: 'Scope-ID')),
+      const Divider(),
+      const Text('Offline-Synchronisation'),
+      Card(child: Padding(padding: const EdgeInsets.all(12), child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('Gespeicherter Cursor: ${offlineCursor ?? 'Noch nicht geladen'}'),
+          Text('Lokale Datensätze: ${conflictsLoaded ? offlineRecords.values.where((e) => (e as Map)['deleted'] != true).length : '–'}'),
+          Text('Offene Änderungen: ${conflictsLoaded ? offlinePending : '–'}'),
+          Text('Konflikte: ${conflictsLoaded ? offlineConflicts.length : '–'}'),
+          Text('Letzte Synchronisation: ${conflictsLoaded ? offlineLastSync : '–'}'),
+        ],
+      ))),
+      OutlinedButton(onPressed: busy ? null : () => run(showOffline), child: const Text('Offline-Status aktualisieren')),
+      OutlinedButton(onPressed: busy ? null : () => run(() async { await offline.enqueue('test', record.text.trim(), {'value':value.text}); await showOffline(); }), child: const Text('Testwert offline speichern (ID und Wert unten)')),
+      OutlinedButton(onPressed: busy ? null : () => run(showOffline), child: const Text('Lokalen Bestand und Warteschlange anzeigen')),
+      OutlinedButton(onPressed: busy ? null : () => run(() async { try { await offline.synchronize(); } finally { await showOffline(); } }), child: const Text('Offline-Warteschlange synchronisieren')),
+      OutlinedButton(onPressed: busy ? null : () => run(showOffline), child: const Text('Konflikte anzeigen / aktualisieren')),
+      if (conflictsLoaded) ...[
+        Text('Konflikte: ${offlineConflicts.length}'),
+        if (offlineConflicts.isEmpty) const Text('Keine offenen Konflikte'),
+        for (final item in offlineConflicts) conflictCard(item),
+      ],
       const Divider(),
       Text('Direkter Datenbankzugriff', style: Theme.of(context).textTheme.titleLarge),
       const Text('Diagnose: aktuellen Bestand lesen oder einen einzelnen Datensatz schreiben.'),
@@ -100,7 +193,7 @@ class _FamilySyncSettingsPageState extends State<FamilySyncSettingsPage> {
       const Divider(),
       Text('Inkrementelle Synchronisation', style: Theme.of(context).textTheme.titleLarge),
       const Text('Push sendet Änderungen, Pull lädt Änderungen seit dem Cursor.'),
-      TextField(controller: cursor, decoration: const InputDecoration(labelText: 'Cursor (pro Scope)'), keyboardType: TextInputType.number),
+      TextField(controller: cursor, decoration: const InputDecoration(labelText: 'Manueller Pull-Cursor (Test)'), keyboardType: TextInputType.number),
       OutlinedButton(onPressed: busy ? null : () => run(() async { final r = await client.pull(scope.text.trim(), int.parse(cursor.text)); output = const JsonEncoder.withIndent('  ').convert(r); if (mounted) cursor.text = '${r['nextCursor']}'; final count = (r['changes'] as List).length; status = 'Pull: $count Änderungen empfangen${r['hasMore'] == true ? ' – weitere verfügbar' : ''}'; }), child: const Text('Pull – Änderungen abrufen')),
       OutlinedButton(onPressed: busy ? null : () => setState(() { pushRecord.text = 'test-${newId()}'; pushRevision.text = '0'; }), child: const Text('Neuen Testdatensatz vorbereiten')),
       OutlinedButton(onPressed: busy ? null : () => run(() async {

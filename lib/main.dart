@@ -87,7 +87,7 @@ class _DashboardState extends State<Dashboard> {
     return Scaffold(
       appBar: AppBar(title: const Text('Family Sync Hub')),
       body: SafeArea(top: false, child: ListView(padding: const EdgeInsets.all(16), children: [
-        const Text('Version 0.3.1'),
+        const Text('Version 0.3.2'),
         Card(child: Column(children: [
           ListTile(leading: Icon(running ? Icons.check_circle : Icons.stop_circle, color: running ? Colors.teal : Colors.grey), title: Text(running ? (ip.isEmpty ? 'Dienst aktiv – Server wartet' : 'Hub aktiv') : 'Hub gestoppt')),
           field('WLAN-IP', ip.isEmpty ? '–' : ip),
