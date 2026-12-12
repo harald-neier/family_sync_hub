@@ -1,10 +1,10 @@
-﻿package at.familysynchub.family_sync_hub
+package at.familysynchub.family_sync_hub
 
 import java.net.*
 import java.util.concurrent.*
 import org.json.JSONObject
 
-class HubHttpServer(private val address: InetAddress, private val security: HubSecurity) {
+class HubHttpServer(private val address: InetAddress, private val security: HubSecurity, private val data: HubData) {
     private val socket = security.socket()
     private val workers = ThreadPoolExecutor(4, 4, 0, TimeUnit.SECONDS, ArrayBlockingQueue(8))
     private val clients = ConcurrentHashMap.newKeySet<Socket>()
@@ -52,12 +52,33 @@ class HubHttpServer(private val address: InetAddress, private val security: HubS
         } else if (parts[0] == "GET" && path == "/api/v1/device") {
             val device = security.device(headers["authorization"]?.removePrefix("Bearer ") ?: "")
             if (device != null) { json = device; code = "200 OK" } else code = "403 Forbidden"
+        } else if (path.startsWith("/api/v1/data/")) {
+            val segments = path.removePrefix("/api/v1/data/").split('/')
+            val token = headers["authorization"]?.removePrefix("Bearer ") ?: ""
+            val device = security.device(token)?.optString("id")
+            if (segments.size != 2 || segments.any { !it.matches(Regex("[A-Za-z0-9_-]{1,100}")) }) code = "400 Bad Request"
+            else if (device == null || !security.authorized(token, segments[0])) code = "403 Forbidden"
+            else {
+                val (app, scope) = segments
+                val mode = data.mode(device, app, scope)
+                if (mode == null || (parts[0] == "POST" && mode != "write")) code = "403 Forbidden"
+                else if (parts[0] == "GET") { json.put("records", data.records(app,scope)); code = "200 OK" }
+                else if (parts[0] == "POST") {
+                    val n = headers["content-length"]?.toIntOrNull() ?: 0
+                    if (n !in 1..65536 || headers.containsKey("transfer-encoding")) code = "400 Bad Request"
+                    else try {
+                        val bytes = ByteArray(n); java.io.DataInputStream(input).readFully(bytes)
+                        val saved = data.put(device,app,scope,JSONObject(String(bytes,Charsets.UTF_8)))
+                        if (saved == null) code = "409 Conflict" else { json = saved; code = "201 Created" }
+                    } catch (_: org.json.JSONException) { code = "400 Bad Request" } catch (_: IllegalArgumentException) { code = "400 Bad Request" }
+                } else code = "405 Method Not Allowed"
+            }
         } else if (parts[0] == "GET" && path.startsWith("/api/v1/access/")) {
             val app = path.substringAfterLast('/')
             code = if (security.authorized(headers["authorization"]?.removePrefix("Bearer ") ?: "", app)) "200 OK" else "403 Forbidden"
         }
         if (code.startsWith("200")) {
-            json.put("status", "ok").put("name", "Family Sync Hub").put("version", "0.2.2")
+            json.put("status", "ok").put("name", "Family Sync Hub").put("version", "0.3.0")
             if (path.endsWith("status")) json.put("uptime", HubState.snapshot()["uptime"]).put("requests", HubState.requests.get())
         } else if (!code.startsWith("201")) json.put("error", code)
         val body = json.toString().toByteArray(Charsets.UTF_8)

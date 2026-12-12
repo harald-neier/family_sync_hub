@@ -77,6 +77,21 @@ class FamilySyncClient {
       return Map<String,dynamic>.from(jsonDecode(text) as Map);
     } finally { client.close(force: true); }
   }
+  /// Diagnostic snapshot (first 100 records); not incremental sync.
+  Future<List<dynamic>> readScope(String scope) async {
+    _validateScope(scope);
+    await check();
+    final result = await _request(_config!, '/api/v1/data/$appId/$scope');
+    return result['records'] as List<dynamic>;
+  }
+  Future<Map<String,dynamic>> writeRecord(String scope, Map<String,dynamic> record) async {
+    _validateScope(scope);
+    await check();
+    return _request(_config!, '/api/v1/data/$appId/$scope', body: record);
+  }
+  void _validateScope(String scope) {
+    if (!RegExp(r'^[A-Za-z0-9_-]{1,100}$').hasMatch(scope)) throw ArgumentError.value(scope);
+  }
   Future<HubConnection> check() async {
     final c = _config; if (c == null) throw StateError('Nicht gekoppelt');
     Future<HubConnection> verify({String? host, int? port}) async {

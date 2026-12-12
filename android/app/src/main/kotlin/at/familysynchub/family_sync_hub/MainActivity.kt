@@ -27,6 +27,11 @@ class MainActivity : FlutterActivity() {
                     "pairing" -> result.success(HubSecurity(this).pairing())
                     "revoke" -> { HubSecurity(this).revoke(call.arguments as String); result.success(null) }
                     "permissions" -> { HubSecurity(this).permissions(call.argument<String>("id")!!, call.argument<String>("apps")!!); result.success(null) }
+                    "scopeGrants" -> result.success(HubData(this).use { it.grants(call.arguments as String) })
+                    "scopeGrant" -> {
+                        HubData(this).use { it.grant(call.argument<String>("id")!!, call.argument<String>("app")!!, call.argument<String>("scope")!!, call.argument<String>("mode")!!) }
+                        result.success(null)
+                    }
                     "status" -> result.success(HubState.snapshot() + HubSecurity(this).snapshot() + ("batteryExempt" to getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(packageName)))
                     "battery" -> { startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)); result.success(null) }
                     else -> result.notImplemented()

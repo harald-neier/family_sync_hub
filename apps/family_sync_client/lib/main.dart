@@ -9,6 +9,6 @@ class ClientApp extends StatelessWidget {
     debugShowCheckedModeBanner: false,
     title: 'Family Sync Client',
     theme: ThemeData(colorSchemeSeed: Colors.teal),
-    home: FamilySyncSettingsPage(client: FamilySyncClient(appId: 'test', legacyStorage: true)),
+    home: FamilySyncSettingsPage(client: FamilySyncClient(appId: 'kuehlschrank', legacyStorage: true), diagnostics: true),
   );
 }

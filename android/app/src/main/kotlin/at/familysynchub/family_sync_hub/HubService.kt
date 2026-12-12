@@ -10,6 +10,7 @@ import java.net.Inet4Address
 
 class HubService : Service() {
     private val handler = Handler(Looper.getMainLooper())
+    private lateinit var data: HubData
     private var server: HubHttpServer? = null
     private var registration: NsdManager.RegistrationListener? = null
     private lateinit var cm: ConnectivityManager
@@ -21,6 +22,7 @@ class HubService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
     override fun onCreate() {
         super.onCreate()
+        data = HubData(this)
         cm = getSystemService(ConnectivityManager::class.java)
         nsd = getSystemService(NsdManager::class.java)
     }
@@ -51,7 +53,7 @@ class HubService : Service() {
             if (ip.isEmpty() && server == null) { HubState.error = "Warte auf WLAN"; return }
             closeNetwork()
             if (address == null) { HubState.error = "Warte auf WLAN"; return }
-            server = HubHttpServer(address, HubSecurity(this)).also { it.start() }
+            server = HubHttpServer(address, HubSecurity(this), data).also { it.start() }
             HubState.ip = ip
             HubState.error = ""
             HubState.log("HTTPS erreichbar: $ip:8765")

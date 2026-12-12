@@ -87,7 +87,7 @@ packages:
       path: "../../packages/family_sync_client"
       relative: true
     source: path
-    version: "0.2.2"
+    version: "0.3.0"
   ffi:
     dependency: transitive
     description:

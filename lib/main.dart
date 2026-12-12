@@ -48,6 +48,34 @@ class _DashboardState extends State<Dashboard> {
     catch (e) { if (mounted) setState(() => error = e.toString()); }
     finally { if (mounted) setState(() => busy = false); }
   }
+  Future<void> editScopes(String id) async {
+    final scope = TextEditingController(text: 'shared');
+    String app = 'kuehlschrank', mode = 'none';
+    try {
+      final grants = await channel.invokeListMethod<dynamic>('scopeGrants', id) ?? [];
+      String storedMode() {
+        for (final g in grants) {
+          if (g['app'] == app && g['scope'] == scope.text.trim()) {
+            return g['mode'] as String;
+          }
+        }
+        return 'none';
+      }
+      mode = storedMode();
+      if (!mounted) return;
+      final saved = await showDialog<bool>(context: context, builder: (context) => StatefulBuilder(builder: (context, update) => AlertDialog(
+        title: const Text('Datenbereich-Freigaben'),
+        content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
+          for (final g in grants) Text("${g['app']} / ${g['scope']}: ${g['mode']}"),
+          for (final a in ['voc_wizard','kuechenzauber','kuehlschrank']) TextButton(onPressed: () => update(() { app = a; mode = storedMode(); }), child: Text('${app == a ? "✓ " : ""}$a')),
+          TextField(controller: scope, onChanged: (_) => update(() => mode = storedMode()), decoration: const InputDecoration(labelText: 'Scope-ID')),
+          for (final m in ['none','read','write']) TextButton(onPressed: () => update(() => mode = m), child: Text('${mode == m ? "✓ " : ""}$m')),
+        ])), actions: [TextButton(onPressed: () => Navigator.pop(context,false), child: const Text('Abbrechen')), TextButton(onPressed: () => Navigator.pop(context,true), child: const Text('Speichern'))],
+      )));
+      if (saved == true) await channel.invokeMethod<void>('scopeGrant', {'id':id,'app':app,'scope':scope.text.trim(),'mode':mode});
+    } catch (e) { if (mounted) setState(() => error = e.toString()); }
+    finally { scope.dispose(); }
+  }
   Widget field(String name, Object? value) => ListTile(dense: true, title: Text(name), trailing: FlexibleValue(value: '${value ?? "–"}'));
   @override
   Widget build(BuildContext context) {
@@ -58,7 +86,7 @@ class _DashboardState extends State<Dashboard> {
     return Scaffold(
       appBar: AppBar(title: const Text('Family Sync Hub')),
       body: SafeArea(top: false, child: ListView(padding: const EdgeInsets.all(16), children: [
-        const Text('Version 0.2.2'),
+        const Text('Version 0.3.0'),
         Card(child: Column(children: [
           ListTile(leading: Icon(running ? Icons.check_circle : Icons.stop_circle, color: running ? Colors.teal : Colors.grey), title: Text(running ? (ip.isEmpty ? 'Dienst aktiv – Server wartet' : 'Hub aktiv') : 'Hub gestoppt')),
           field('WLAN-IP', ip.isEmpty ? '–' : ip),
@@ -66,11 +94,29 @@ class _DashboardState extends State<Dashboard> {
           field('Laufzeit', '${status['uptime'] ?? 0} s'), field('HTTP-Anfragen', status['requests'] ?? 0),
           field('Akkuoptimierung', status['batteryExempt'] == true ? 'Ausgenommen' : 'Nicht ausgenommen'),
         ])),
+        if (status['batteryExempt'] == false)
+          Card(child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text('Akkuoptimierung aktiv', style: TextStyle(
+                fontWeight: FontWeight.bold,
+                color: Theme.of(context).colorScheme.error,
+              )),
+              const SizedBox(height: 8),
+              const Text('Android kann den Hub im Hintergrund einschränken. '
+                'Für den Dauerbetrieb empfehlen wir unter Akku die Einstellung '
+                '„Nicht eingeschränkt“. Dadurch kann der Akkuverbrauch steigen.'),
+              const SizedBox(height: 8),
+              OutlinedButton(onPressed: busy ? null : () => command('battery'),
+                child: const Text('Akku-Einstellungen öffnen')),
+            ]),
+          )),
         if (issue.isNotEmpty) Text(issue),
         if (error.isNotEmpty) Text(error, style: TextStyle(color: Theme.of(context).colorScheme.error)),
         const SizedBox(height: 12),
         FilledButton.icon(onPressed: busy ? null : () => command(running ? 'stop' : 'start'), icon: Icon(running ? Icons.stop : Icons.play_arrow), label: Text(running ? 'Hub stoppen' : 'Hub starten')),
-        OutlinedButton(onPressed: busy ? null : () => command('battery'), child: const Text('Akku-Einstellungen öffnen')),
+        if (status['batteryExempt'] != false)
+          OutlinedButton(onPressed: busy ? null : () => command('battery'), child: const Text('Akku-Einstellungen öffnen')),
         if (ip.isNotEmpty) SelectableText('https://$ip:8765/api/v1/health'),
         OutlinedButton(onPressed: running && ip.isNotEmpty ? () async {
           try {
@@ -91,6 +137,7 @@ class _DashboardState extends State<Dashboard> {
         const Text('Gekoppelte Geräte'),
         for (final device in (status['devices'] as List? ?? [])) ListTile(
           title: Text('${device['name']}'), subtitle: Text('${device['apps']}'),
+          leading: IconButton(icon: const Icon(Icons.lock_outline), onPressed: () => editScopes(device['id'] as String)),
           trailing: IconButton(icon: const Icon(Icons.delete_outline), onPressed: () async {
             await channel.invokeMethod<void>('revoke', device['id']); await refresh();
           }),
