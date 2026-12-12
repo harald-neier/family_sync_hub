@@ -10,6 +10,19 @@ import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {
+    override fun onResume() {
+        super.onResume()
+        if (HubService.desired(this) && !HubState.running) {
+            try {
+                val intent = Intent(this, HubService::class.java).setAction("RESUME_RESTART")
+                if (Build.VERSION.SDK_INT >= 26) startForegroundService(intent) else startService(intent)
+                HubState.log("Wiederanlauf beim Öffnen angefordert")
+            } catch (e: Exception) {
+                android.util.Log.w("FamilySyncHub", "Resume restart failed", e)
+                HubState.log("Wiederanlauf fehlgeschlagen: ${e.javaClass.simpleName}")
+            }
+        }
+    }
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "family_sync_hub/control").setMethodCallHandler { call, result ->
@@ -19,11 +32,12 @@ class MainActivity : FlutterActivity() {
                         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
                             requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 101)
                         }
+                        HubService.setDesired(this, true)
                         val intent = Intent(this, HubService::class.java)
                         if (Build.VERSION.SDK_INT >= 26) startForegroundService(intent) else startService(intent)
                         result.success(null)
                     }
-                    "stop" -> { stopService(Intent(this, HubService::class.java)); result.success(null) }
+                    "stop" -> { HubService.setDesired(this, false); stopService(Intent(this, HubService::class.java)); result.success(null) }
                     "pairing" -> result.success(HubSecurity(this).pairing())
                     "revoke" -> { HubSecurity(this).revoke(call.arguments as String); result.success(null) }
                     "permissions" -> { HubSecurity(this).permissions(call.argument<String>("id")!!, call.argument<String>("apps")!!); result.success(null) }

@@ -9,6 +9,12 @@ import android.os.*
 import java.net.Inet4Address
 
 class HubService : Service() {
+    companion object {
+        fun desired(context: android.content.Context): Boolean = context.getSharedPreferences("hub_lifecycle", MODE_PRIVATE).getBoolean("enabled", false)
+        fun setDesired(context: android.content.Context, enabled: Boolean) {
+            context.getSharedPreferences("hub_lifecycle", MODE_PRIVATE).edit().putBoolean("enabled", enabled).commit()
+        }
+    }
     private val handler = Handler(Looper.getMainLooper())
     private lateinit var data: HubData
     private var server: HubHttpServer? = null
@@ -27,7 +33,9 @@ class HubService : Service() {
         nsd = getSystemService(NsdManager::class.java)
     }
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent?.action == "STOP") { stopSelf(); return START_NOT_STICKY }
+        android.util.Log.i("FamilySyncHub", "Service start action=${intent?.action}, desired=${desired(this)}")
+        if (intent?.action == "STOP") { setDesired(this, false); stopSelf(); return START_NOT_STICKY }
+        if ((intent == null || intent.action in listOf("UPDATE_RESTART", "RESUME_RESTART")) && !desired(this)) { stopSelf(); return START_NOT_STICKY }
         if (active) return START_STICKY
         val nm = getSystemService(NotificationManager::class.java)
         if (Build.VERSION.SDK_INT >= 26) nm.createNotificationChannel(NotificationChannel("hub", "Family Sync Hub", NotificationManager.IMPORTANCE_LOW))
@@ -35,6 +43,7 @@ class HubService : Service() {
         val open = PendingIntent.getActivity(this, 2, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val builder = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(this, "hub") else Notification.Builder(this)
         startForeground(8765, builder.setSmallIcon(android.R.drawable.stat_notify_sync).setContentTitle("Family Sync Hub").setContentText("Lokaler WLAN-Dienst aktiv").setOngoing(true).setContentIntent(open).addAction(Notification.Action.Builder(android.R.drawable.ic_menu_close_clear_cancel, "Stoppen", stop).build()).build())
+        setDesired(this, true)
         active = true
         HubState.running = true
         HubState.started = SystemClock.elapsedRealtime()

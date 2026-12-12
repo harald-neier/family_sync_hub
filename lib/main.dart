@@ -68,6 +68,7 @@ class _DashboardState extends State<Dashboard> {
         content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
           for (final g in grants) Text("${g['app']} / ${g['scope']}: ${g['mode']}"),
           for (final a in ['voc_wizard','kuechenzauber','kuehlschrank']) TextButton(onPressed: () => update(() { app = a; mode = storedMode(); }), child: Text('${app == a ? "✓ " : ""}$a')),
+          if (!((status['devices'] as List?) ?? []).any((d) => d['id'] == id && ('${d['apps']}').split(',').contains(app))) const Text('Hinweis: Allgemeine App-Freigabe fehlt. Scope allein erlaubt keinen Zugriff.'),
           TextField(controller: scope, onChanged: (_) => update(() => mode = storedMode()), decoration: const InputDecoration(labelText: 'Scope-ID')),
           for (final m in ['none','read','write']) TextButton(onPressed: () => update(() => mode = m), child: Text('${mode == m ? "✓ " : ""}$m')),
         ])), actions: [TextButton(onPressed: () => Navigator.pop(context,false), child: const Text('Abbrechen')), TextButton(onPressed: () => Navigator.pop(context,true), child: const Text('Speichern'))],
@@ -86,7 +87,7 @@ class _DashboardState extends State<Dashboard> {
     return Scaffold(
       appBar: AppBar(title: const Text('Family Sync Hub')),
       body: SafeArea(top: false, child: ListView(padding: const EdgeInsets.all(16), children: [
-        const Text('Version 0.3.0'),
+        const Text('Version 0.3.1'),
         Card(child: Column(children: [
           ListTile(leading: Icon(running ? Icons.check_circle : Icons.stop_circle, color: running ? Colors.teal : Colors.grey), title: Text(running ? (ip.isEmpty ? 'Dienst aktiv – Server wartet' : 'Hub aktiv') : 'Hub gestoppt')),
           field('WLAN-IP', ip.isEmpty ? '–' : ip),

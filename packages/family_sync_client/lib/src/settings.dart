@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:math';
 import 'package:material_ui/material_ui.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 import 'client.dart';
@@ -16,6 +18,34 @@ class _FamilySyncSettingsPageState extends State<FamilySyncSettingsPage> {
   final record = TextEditingController(text: 'demo');
   final revision = TextEditingController(text: '0');
   final value = TextEditingController(text: 'Milch');
+  final cursor = TextEditingController(text: '0');
+  final batch = TextEditingController(text: '[{"changeId":"test-1","collection":"test","recordId":"sync-demo","baseRevision":0,"payload":{"value":"Milch"}}]');
+  final pushValue = TextEditingController(text: 'Milch');
+  final pushRecord = TextEditingController();
+  final pushRevision = TextEditingController(text: '0');
+  final pending = <Map<String,dynamic>>[];
+  List<Map<String,dynamic>>? lastPush;
+  bool expert = false;
+  String newId() => List.generate(16, (_) => Random.secure().nextInt(256).toRadixString(16).padLeft(2, '0')).join();
+  void queueChange() {
+    final id = pushRecord.text.trim();
+    final rev = int.tryParse(pushRevision.text);
+    if (!RegExp(r'^[A-Za-z0-9_-]{1,100}$').hasMatch(id) || rev == null || rev < 0 || pending.length >= 50) {
+      setState(() => status = 'Ungültige ID, Revision oder Warteschlange voll'); return;
+    }
+    setState(() { pending.add({'changeId':newId(),'collection':'test','recordId':id,'baseRevision':rev,'payload':{'value':pushValue.text}}); status = '${pending.length} Änderungen vorbereitet'; });
+  }
+  Future<void> send(List<Map<String,dynamic>> items) async {
+    lastPush = items.map((e) => Map<String,dynamic>.from(e)).toList();
+    final r = await client.push(scope.text.trim(), lastPush!);
+    output = const JsonEncoder.withIndent('  ').convert(r);
+    final results = r['results'] as List;
+    final conflicts = results.where((e) => e['status'] == 'conflict').length;
+    status = 'Push: ${results.length} Ergebnisse, $conflicts Konflikte';
+    for (final e in results) {
+      if (e['status'] == 'applied' && e['recordId'] == pushRecord.text && mounted) pushRevision.text = '${e['revision']}';
+    }
+  }
   String output = '';
   String status = 'Nicht gekoppelt';
   String apps = '';
@@ -25,7 +55,7 @@ class _FamilySyncSettingsPageState extends State<FamilySyncSettingsPage> {
   @override
   void initState() { super.initState(); unawaited(load()); }
   @override
-  void dispose() { name.dispose(); scope.dispose(); record.dispose(); revision.dispose(); value.dispose(); super.dispose(); }
+  void dispose() { name.dispose(); scope.dispose(); record.dispose(); revision.dispose(); value.dispose(); cursor.dispose(); batch.dispose(); pushValue.dispose(); pushRecord.dispose(); pushRevision.dispose(); super.dispose(); }
   Future<void> load() async {
     try { await client.initialize(); if (client.isPaired) await check(); }
     catch (e) { status = '$e'; }
@@ -56,13 +86,45 @@ class _FamilySyncSettingsPageState extends State<FamilySyncSettingsPage> {
     if (!client.isPaired) ...[TextField(controller: name, decoration: const InputDecoration(labelText: 'Gerätename')), FilledButton(onPressed: busy ? null : pair, child: const Text('QR-Code scannen'))],
     if (client.isPaired) ...[FilledButton(onPressed: busy ? null : () => run(check), child: const Text('Verbindung prüfen')), Text('App-Freigaben (zuletzt geprüft): ${!appsKnown ? 'Noch nicht geprüft' : (apps.isEmpty ? 'Keine' : apps)}'), OutlinedButton(onPressed: busy ? null : () => run(() async { await client.forget(); status = 'Nicht gekoppelt'; apps = ''; appsKnown = false; }), child: const Text('Kopplung lokal entfernen'))],
     if (widget.diagnostics && client.isPaired) ...[
-      const Text('Datenbank-Test (kuehlschrank)'),
-      TextField(controller: scope, decoration: const InputDecoration(labelText: 'Scope-ID')),
+      const Divider(),
+      const Text('Datenbereich (kuehlschrank)'),
+      TextField(controller: scope, enabled: !busy, onChanged: (_) { setState(() { cursor.text = '0'; revision.text = '0'; output = ''; pending.clear(); lastPush = null; pushRecord.clear(); pushRevision.text = '0'; }); }, decoration: const InputDecoration(labelText: 'Scope-ID')),
+      const Divider(),
+      Text('Direkter Datenbankzugriff', style: Theme.of(context).textTheme.titleLarge),
+      const Text('Diagnose: aktuellen Bestand lesen oder einen einzelnen Datensatz schreiben.'),
       TextField(controller: record, decoration: const InputDecoration(labelText: 'Datensatz-ID')),
       TextField(controller: revision, decoration: const InputDecoration(labelText: 'Basisrevision'), keyboardType: TextInputType.number),
       TextField(controller: value, decoration: const InputDecoration(labelText: 'Testwert')),
       OutlinedButton(onPressed: busy ? null : () => run(() async { output = '${await client.readScope(scope.text.trim())}'; status = 'Datensätze erfolgreich gelesen'; }), child: const Text('Datensätze lesen')),
       OutlinedButton(onPressed: busy ? null : () => run(() async { final r = await client.writeRecord(scope.text.trim(), {'collection':'test','recordId':record.text.trim(),'baseRevision':int.parse(revision.text),'payload':{'value':value.text}}); output = '$r'; if (mounted) revision.text = '${r['revision']}'; status = 'Datensatz erfolgreich geschrieben'; }), child: const Text('Datensatz schreiben')),
+      const Divider(),
+      Text('Inkrementelle Synchronisation', style: Theme.of(context).textTheme.titleLarge),
+      const Text('Push sendet Änderungen, Pull lädt Änderungen seit dem Cursor.'),
+      TextField(controller: cursor, decoration: const InputDecoration(labelText: 'Cursor (pro Scope)'), keyboardType: TextInputType.number),
+      OutlinedButton(onPressed: busy ? null : () => run(() async { final r = await client.pull(scope.text.trim(), int.parse(cursor.text)); output = const JsonEncoder.withIndent('  ').convert(r); if (mounted) cursor.text = '${r['nextCursor']}'; final count = (r['changes'] as List).length; status = 'Pull: $count Änderungen empfangen${r['hasMore'] == true ? ' – weitere verfügbar' : ''}'; }), child: const Text('Pull – Änderungen abrufen')),
+      OutlinedButton(onPressed: busy ? null : () => setState(() { pushRecord.text = 'test-${newId()}'; pushRevision.text = '0'; }), child: const Text('Neuen Testdatensatz vorbereiten')),
+      OutlinedButton(onPressed: busy ? null : () => run(() async {
+        final rows = await client.readScope(scope.text.trim());
+        if (!context.mounted) return;
+        final choices = rows.where((e) => e['collection'] == 'test' && e['deleted'] != true).toList();
+        final selected = await showDialog<dynamic>(context: context, builder: (context) => SimpleDialog(title: const Text('Datensatz auswählen'), children: [for (final e in choices) SimpleDialogOption(onPressed: () => Navigator.pop(context,e), child: Text('${e['recordId']} – Revision ${e['revision']}'))]));
+        if (selected != null && mounted) { pushRecord.text = '${selected['recordId']}'; pushRevision.text = '${selected['revision']}'; pushValue.text = '${selected['payload']['value'] ?? ''}'; }
+        status = choices.isEmpty ? 'Keine Testdatensätze vorhanden' : 'Datensätze geladen';
+      }), child: const Text('Bestehenden Datensatz auswählen')),
+      TextField(controller: pushRecord, enabled: !busy, decoration: const InputDecoration(labelText: 'Push-Datensatz-ID')),
+      TextField(controller: pushRevision, enabled: !busy, decoration: const InputDecoration(labelText: 'Push-Basisrevision'), keyboardType: TextInputType.number),
+      TextField(controller: pushValue, enabled: !busy, decoration: const InputDecoration(labelText: 'Push-Testwert')),
+      OutlinedButton(onPressed: busy ? null : queueChange, child: const Text('Änderung zur Liste hinzufügen')),
+      Text('${pending.length} vorbereitete Änderungen'),
+      for (final e in pending) Text('${e['recordId']}: ${e['payload']['value']} (Rev. ${e['baseRevision']})'),
+      OutlinedButton(onPressed: busy || pending.isEmpty ? null : () => setState(pending.clear), child: const Text('Liste leeren')),
+      FilledButton(onPressed: busy || pending.isEmpty ? null : () => run(() async { await send(pending); pending.clear(); }), child: const Text('Push – Liste senden')),
+      OutlinedButton(onPressed: busy || lastPush == null ? null : () => run(() => send(lastPush!)), child: const Text('Letzten Push identisch wiederholen')),
+      OutlinedButton(onPressed: busy ? null : () => setState(() => expert = !expert), child: Text(expert ? 'Expertenmodus schließen' : 'Expertenmodus (JSON)')),
+      if (expert) ...[
+        TextField(controller: batch, enabled: !busy, maxLines: 5, decoration: const InputDecoration(labelText: 'Push-Änderungen (JSON-Array)')),
+        OutlinedButton(onPressed: busy ? null : () => run(() async { final items = (jsonDecode(batch.text) as List).map((e) => Map<String,dynamic>.from(e as Map)).toList(); await send(items); }), child: const Text('JSON-Push senden')),
+      ],
       SelectableText(output),
     ],
     if (busy) const LinearProgressIndicator(),

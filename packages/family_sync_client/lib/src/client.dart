@@ -57,7 +57,7 @@ class FamilySyncClient {
       await _request(c, '/api/v1/access/$appId');
       return true;
     } on HttpException catch (e) {
-      if (e.message == 'HTTP 403') return false;
+      if (e.message.startsWith('HTTP 403')) return false;
       rethrow;
     }
   }
@@ -73,7 +73,7 @@ class FamilySyncClient {
       if (body != null) { final bytes = utf8.encode(jsonEncode(body)); req.headers.contentType = ContentType.json; req.contentLength = bytes.length; req.add(bytes); }
       final response = await req.close().timeout(const Duration(seconds: 5));
       final text = await utf8.decoder.bind(response).join().timeout(const Duration(seconds: 5));
-      if (response.statusCode != (body == null ? 200 : 201)) throw HttpException('HTTP ${response.statusCode}');
+      if (response.statusCode != (body == null ? 200 : 201)) throw HttpException('HTTP ${response.statusCode}: $text');
       return Map<String,dynamic>.from(jsonDecode(text) as Map);
     } finally { client.close(force: true); }
   }
@@ -88,6 +88,20 @@ class FamilySyncClient {
     _validateScope(scope);
     await check();
     return _request(_config!, '/api/v1/data/$appId/$scope', body: record);
+  }
+  /// Push up to 50 changes. Reuse identical change IDs and content on retry.
+  Future<Map<String,dynamic>> push(String scope, List<Map<String,dynamic>> changes) async {
+    _validateScope(scope);
+    if (changes.isEmpty || changes.length > 50) throw ArgumentError('1–50 Änderungen erforderlich');
+    await check();
+    return _request(_config!, '/api/v1/sync/$appId/$scope/push', body: {'changes':changes});
+  }
+  /// Pull one page. Persist nextCursor only after applying all changes locally.
+  Future<Map<String,dynamic>> pull(String scope, int cursor) async {
+    _validateScope(scope);
+    if (cursor < 0) throw ArgumentError.value(cursor);
+    await check();
+    return _request(_config!, '/api/v1/sync/$appId/$scope/pull', body: {'cursor':cursor});
   }
   void _validateScope(String scope) {
     if (!RegExp(r'^[A-Za-z0-9_-]{1,100}$').hasMatch(scope)) throw ArgumentError.value(scope);

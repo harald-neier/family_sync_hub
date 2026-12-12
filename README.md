@@ -17,3 +17,7 @@ vollständige Synchronisation). POST erwartet collection, recordId, baseRevision
 payload (JSON-Objekt) und optional deleted. Neue Datensätze beginnen mit
 baseRevision 0; veraltete Revisionen liefern HTTP 409. Zeit und Autor setzt der
 Hub. Noch keine inkrementelle Synchronisation, Offline-Queue oder App-Token-Bindung.
+
+## 0.3.1 – Push/Pull
+
+SQLite v2 migriert vorhandene Datensätze inklusive Löschkennzeichen in ein Änderungsjournal. POST `/api/v1/sync/{app}/{scope}/push` akzeptiert `changes` (1–50, maximal 64 KiB), mit `changeId`, `collection`, `recordId`, `baseRevision`, `payload` und optional `deleted`. Identische Wiederholungen pro Gerät/App/Scope liefern das gespeicherte Ergebnis. Konflikte werden pro Änderung gemeldet; ungültige Batches werden zurückgerollt. POST `.../pull` mit `cursor` (initial 0) liefert bis zu 50 Änderungen, `nextCursor`, `hasMore`. Cursor erst nach lokaler Übernahme speichern. Beide Endpunkte antworten mit HTTP 201. Journal und Receipts werden noch nicht bereinigt. Testoberfläche speichert Cursor nicht dauerhaft; bei Scope-Wechsel manuell auf 0 setzen. Offline-Warteschlange folgt.
