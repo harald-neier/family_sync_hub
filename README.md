@@ -29,3 +29,6 @@ SQLite v2 migriert vorhandene Datensätze inklusive Löschkennzeichen in ein Än
 ## 0.3.3 – Automatische Synchronisation
 
 Nach `client.initialize()` und erfolgreicher Kopplung einen `AutoSyncController(OfflineScope(client, 'shared'))` erstellen und `start()` aufrufen. Änderungen über `enqueue` und Konfliktauflösung über `resolve` des Controllers ausführen. `addListener` meldet Statusänderungen; `lastError` enthält den letzten Fehler. `stop()` vor Scope- oder Kopplungswechsel abwarten, anschließend `dispose()`. Die Automatik arbeitet im Vordergrund, beim Resume und mit periodischen Wiederholungen (15 Sekunden, Fehler-Backoff 5–80 Sekunden). Kein Betrieb bei beendeter App und keine unmittelbare WLAN-Ereigniserkennung. In der Test-App ist die Automatik bewusst standardmäßig aus.
+
+## 0.3.4 – App-zentrierte Kopplung
+Neue Clients senden appId bei der Kopplung. Kühlschrank und Küchenzauber erhalten shared/write automatisch. Voc Wizard und unbekannte Apps benötigen Scope-Freigaben. Alt-Kopplungen behalten ihre Rechte; ältere Clients ohne appId benötigen weiterhin manuelle Freigaben.

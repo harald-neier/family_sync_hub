@@ -46,7 +46,7 @@ class HubHttpServer(private val address: InetAddress, private val security: HubS
             if (n in 1..2048 && !headers.containsKey("transfer-encoding")) {
                 val bytes = ByteArray(n); java.io.DataInputStream(input).readFully(bytes)
                 val request = JSONObject(String(bytes, Charsets.UTF_8))
-                val paired = security.pair(request.optString("code"), request.optString("name"))
+                val paired = security.pair(request.optString("code"), request.optString("name"), request.optString("appId"), data)
                 if (paired != null) { json = paired; code = "201 Created" } else code = "403 Forbidden"
             } else code = "400 Bad Request"
         } else if (parts[0] == "GET" && path == "/api/v1/device") {

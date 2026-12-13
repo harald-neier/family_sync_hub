@@ -43,7 +43,7 @@ class FamilySyncClient {
     // Do not accept credentials or other unexpected fields from a QR code.
     c.remove('token');
     c.remove('id');
-    final r = await _request(c, '/api/v1/pair', body: {'code': c['code'], 'name': deviceName});
+    final r = await _request(c, '/api/v1/pair', body: {'code': c['code'], 'name': deviceName, 'appId': appId});
     if (r['token'] is! String || r['id'] is! String) throw const FormatException('Ungültige Kopplungsantwort');
     c.remove('code'); c['token'] = r['token']; c['id'] = r['id'];
     await _storage.write(key: _storageKey, value: jsonEncode(c));

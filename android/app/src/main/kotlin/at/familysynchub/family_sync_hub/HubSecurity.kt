@@ -1,4 +1,4 @@
-﻿package at.familysynchub.family_sync_hub
+package at.familysynchub.family_sync_hub
 
 import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
@@ -66,11 +66,13 @@ class HubSecurity(context: Context) {
         code = random(); expires = android.os.SystemClock.elapsedRealtime() + 300000
         JSONObject().put("hubId", id()).put("host", HubState.ip).put("port", 8765).put("pin", hash(store().getCertificate(alias).encoded)).put("code", code).toString()
     }
-    fun pair(secret: String, name: String): JSONObject? = synchronized(lock) {
+    fun pair(secret: String, name: String, app: String, data: HubData): JSONObject? = synchronized(lock) {
         if (code.isEmpty() || android.os.SystemClock.elapsedRealtime() > expires || !MessageDigest.isEqual(code.toByteArray(), secret.toByteArray())) return@synchronized null
         if (name.isBlank() || name.length > 80) return@synchronized null
+        if (app.isNotEmpty() && !app.matches(Regex("[A-Za-z0-9_-]{1,100}"))) return@synchronized null
         val d = devices(); val deviceId = UUID.randomUUID().toString(); val token = random()
-        d.put(deviceId, JSONObject().put("name", name).put("hash", hash(token.toByteArray())).put("apps", ""))
+        d.put(deviceId, JSONObject().put("name", name).put("hash", hash(token.toByteArray())).put("apps", app).put("boundApp", app))
+        if (app in listOf("kuehlschrank", "kuechenzauber")) data.grant(deviceId, app, "shared", "write")
         save(d); code = ""; HubState.log("Gerät gekoppelt")
         JSONObject().put("id", deviceId).put("token", token)
     }
@@ -87,9 +89,9 @@ class HubSecurity(context: Context) {
         d.keys().asSequence().any { val v = d.getJSONObject(it); MessageDigest.isEqual(h.toByteArray(), v.getString("hash").toByteArray()) && app in v.getString("apps").split(',') }
     }
     fun revoke(id: String) = synchronized(lock) { val d = devices(); d.remove(id); save(d) }
-    fun permissions(id: String, apps: String) = synchronized(lock) { val d = devices(); d.getJSONObject(id).put("apps", apps); save(d) }
+    fun permissions(id: String, apps: String) = synchronized(lock) { val d = devices(); val v = d.getJSONObject(id); require(v.optString("boundApp").isEmpty()) { "App-gebundene Kopplung" }; v.put("apps", apps); save(d) }
     fun snapshot(): Map<String, Any> = synchronized(lock) {
-        val d = devices(); mapOf("hubId" to id(), "devices" to d.keys().asSequence().map { val v = d.getJSONObject(it); mapOf("id" to it, "name" to v.getString("name"), "apps" to v.getString("apps")) }.toList())
+        val d = devices(); mapOf("hubId" to id(), "devices" to d.keys().asSequence().map { val v = d.getJSONObject(it); mapOf("id" to it, "name" to v.getString("name"), "apps" to v.getString("apps"), "boundApp" to v.optString("boundApp")) }.toList())
     }
 }
 

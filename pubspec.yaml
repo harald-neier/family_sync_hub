@@ -1,7 +1,7 @@
 name: family_sync_hub
 description: Local family synchronization hub
 publish_to: none
-version: 0.3.3+8
+version: 0.3.4+9
 environment:
   sdk: ^3.14.0
 dependencies:

@@ -48,9 +48,9 @@ class _DashboardState extends State<Dashboard> {
     catch (e) { if (mounted) setState(() => error = e.toString()); }
     finally { if (mounted) setState(() => busy = false); }
   }
-  Future<void> editScopes(String id) async {
+  Future<void> editScopes(String id, String app) async {
     final scope = TextEditingController(text: 'shared');
-    String app = 'kuehlschrank', mode = 'none';
+    String mode = 'none';
     try {
       final grants = await channel.invokeListMethod<dynamic>('scopeGrants', id) ?? [];
       String storedMode() {
@@ -66,9 +66,7 @@ class _DashboardState extends State<Dashboard> {
       final saved = await showDialog<bool>(context: context, builder: (context) => StatefulBuilder(builder: (context, update) => AlertDialog(
         title: const Text('Datenbereich-Freigaben'),
         content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
-          for (final g in grants) Text("${g['app']} / ${g['scope']}: ${g['mode']}"),
-          for (final a in ['voc_wizard','kuechenzauber','kuehlschrank']) TextButton(onPressed: () => update(() { app = a; mode = storedMode(); }), child: Text('${app == a ? "✓ " : ""}$a')),
-          if (!((status['devices'] as List?) ?? []).any((d) => d['id'] == id && ('${d['apps']}').split(',').contains(app))) const Text('Hinweis: Allgemeine App-Freigabe fehlt. Scope allein erlaubt keinen Zugriff.'),
+          for (final g in grants.where((g) => g['app'] == app)) Text("${g['app']} / ${g['scope']}: ${g['mode']}"),
           TextField(controller: scope, onChanged: (_) => update(() => mode = storedMode()), decoration: const InputDecoration(labelText: 'Scope-ID')),
           for (final m in ['none','read','write']) TextButton(onPressed: () => update(() => mode = m), child: Text('${mode == m ? "✓ " : ""}$m')),
         ])), actions: [TextButton(onPressed: () => Navigator.pop(context,false), child: const Text('Abbrechen')), TextButton(onPressed: () => Navigator.pop(context,true), child: const Text('Speichern'))],
@@ -76,6 +74,44 @@ class _DashboardState extends State<Dashboard> {
       if (saved == true) await channel.invokeMethod<void>('scopeGrant', {'id':id,'app':app,'scope':scope.text.trim(),'mode':mode});
     } catch (e) { if (mounted) setState(() => error = e.toString()); }
     finally { scope.dispose(); }
+  }
+  List<dynamic> get devices => (status['devices'] as List?) ?? [];
+  List<String> appGroups() => (devices.expand<String>((d) {
+    final apps = '${d['apps']}'.split(',').where((a) => a.isNotEmpty).toList();
+    return apps.isEmpty ? [''] : apps;
+  }).toSet().toList()..sort());
+  List<dynamic> devicesFor(String app) => devices.where((d) => app.isEmpty ? '${d['apps']}'.isEmpty : '${d['apps']}'.split(',').contains(app)).toList();
+  String appLabel(String app) => switch (app) {
+    'kuehlschrank' => 'Kühlschrank', 'kuechenzauber' => 'Küchenzauber',
+    'voc_wizard' => 'Voc Wizard', '' => 'Alt-Kopplungen ohne Freigabe', _ => app,
+  };
+  Future<void> editLegacy(dynamic device) async {
+    final selected = '${device['apps']}'.split(',').where((s) => s.isNotEmpty).toSet();
+    final choices = {'voc_wizard', 'kuechenzauber', 'kuehlschrank', ...selected};
+    final saved = await showDialog<bool>(context: context, builder: (context) => StatefulBuilder(builder: (context, update) => AlertDialog(
+      title: const Text('App-Freigaben (Alt-Kopplung)'),
+      content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
+        for (final app in choices) CheckboxListTile(title: Text(appLabel(app)), value: selected.contains(app), onChanged: (v) => update(() { if (v == true) { selected.add(app); } else { selected.remove(app); } })),
+      ])), actions: [TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Abbrechen')), TextButton(onPressed: () => Navigator.pop(context, true), child: const Text('Speichern'))],
+    )));
+    if (saved == true) {
+      try { await channel.invokeMethod<void>('permissions', {'id': device['id'], 'apps': selected.join(',')}); await refresh(); }
+      catch (e) { if (mounted) setState(() => error = e.toString()); }
+    }
+  }
+  Future<void> removePairing(dynamic device, String app) async {
+    final saved = await showDialog<bool>(context: context, builder: (context) => AlertDialog(
+      title: const Text('Kopplung entfernen?'),
+      content: Text('${device['name']} – ${appLabel(app)}'),
+      actions: [TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Abbrechen')), TextButton(onPressed: () => Navigator.pop(context, true), child: const Text('Entfernen'))],
+    ));
+    if (saved != true) return;
+    try {
+      final remaining = '${device['apps']}'.split(',').where((a) => a.isNotEmpty && a != app).toList();
+      if (remaining.isEmpty) { await channel.invokeMethod<void>('revoke', device['id']); }
+      else { await channel.invokeMethod<void>('permissions', {'id': device['id'], 'apps': remaining.join(',')}); }
+      await refresh();
+    } catch (e) { if (mounted) setState(() => error = e.toString()); }
   }
   Widget field(String name, Object? value) => ListTile(dense: true, title: Text(name), trailing: FlexibleValue(value: '${value ?? "–"}'));
   @override
@@ -87,7 +123,7 @@ class _DashboardState extends State<Dashboard> {
     return Scaffold(
       appBar: AppBar(title: const Text('Family Sync Hub')),
       body: SafeArea(top: false, child: ListView(padding: const EdgeInsets.all(16), children: [
-        const Text('Version 0.3.3'),
+        const Text('Version 0.3.4'),
         Card(child: Column(children: [
           ListTile(leading: Icon(running ? Icons.check_circle : Icons.stop_circle, color: running ? Colors.teal : Colors.grey), title: Text(running ? (ip.isEmpty ? 'Dienst aktiv – Server wartet' : 'Hub aktiv') : 'Hub gestoppt')),
           field('WLAN-IP', ip.isEmpty ? '–' : ip),
@@ -135,23 +171,19 @@ class _DashboardState extends State<Dashboard> {
           } catch (e) { if (mounted) setState(() => error = e.toString()); }
         } : null, child: const Text('Gerät koppeln')),
         field('Hub-ID', status['hubId']),
-        const Text('Gekoppelte Geräte'),
-        for (final device in (status['devices'] as List? ?? [])) ListTile(
-          title: Text('${device['name']}'), subtitle: Text('${device['apps']}'),
-          leading: IconButton(icon: const Icon(Icons.lock_outline), onPressed: () => editScopes(device['id'] as String)),
-          trailing: IconButton(icon: const Icon(Icons.delete_outline), onPressed: () async {
-            await channel.invokeMethod<void>('revoke', device['id']); await refresh();
-          }),
-          onTap: () async {
-            final selected = <String>{...('${device['apps']}').split(',').where((s) => s.isNotEmpty)};
-            final saved = await showDialog<bool>(context: context, builder: (context) => StatefulBuilder(builder: (context, update) => AlertDialog(
-              title: const Text('App-Freigaben'), content: Column(mainAxisSize: MainAxisSize.min, children: [
-                for (final app in ['voc_wizard', 'kuechenzauber', 'kuehlschrank']) CheckboxListTile(title: Text(app), value: selected.contains(app), onChanged: (v) => update(() { if (v == true) { selected.add(app); } else { selected.remove(app); } })),
-              ]), actions: [TextButton(onPressed: () => Navigator.pop(context, true), child: const Text('Speichern'))],
-            )));
-            if (saved == true) { await channel.invokeMethod<void>('permissions', {'id': device['id'], 'apps': selected.join(',')}); await refresh(); }
-          },
-        ),
+        Text('Gekoppelte Apps', style: Theme.of(context).textTheme.titleLarge),
+        for (final app in appGroups()) Card(child: ExpansionTile(
+          key: PageStorageKey(app),
+          title: Text(appLabel(app)),
+          subtitle: Text('${devicesFor(app).length} Kopplungen'),
+          children: [for (final device in devicesFor(app)) ListTile(
+            title: Text('${device['name']}'),
+            subtitle: Text(app.isEmpty ? 'Alt-Kopplung ohne App-Freigabe' : 'App: $app'),
+            leading: app.isEmpty ? null : IconButton(icon: const Icon(Icons.lock_outline), onPressed: () => editScopes(device['id'] as String, app)),
+            trailing: IconButton(icon: const Icon(Icons.delete_outline), onPressed: () => removePairing(device, app)),
+            onTap: '${device['boundApp'] ?? ''}'.isEmpty ? () => editLegacy(device) : null,
+          )],
+        )),
         const SizedBox(height: 16),
         Text('Ereignisprotokoll', style: Theme.of(context).textTheme.titleLarge),
         if (events.isEmpty) const Text('Noch keine Ereignisse'),

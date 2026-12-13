@@ -38,5 +38,5 @@ try {
     Run-Flutter analyze
     Run-Flutter test
     Run-Flutter build apk --debug --target-platform android-arm64
-    Copy-Item 'build/app/outputs/flutter-apk/app-debug.apk' "$PSScriptRoot/family_sync_client-0.3.3.apk" -Force
+    Copy-Item 'build/app/outputs/flutter-apk/app-debug.apk' "$PSScriptRoot/family_sync_client-0.3.4.apk" -Force
 } finally { Pop-Location }
