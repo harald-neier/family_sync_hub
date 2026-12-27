@@ -2,6 +2,8 @@ import 'dart:async';
 import 'package:qr_flutter/qr_flutter.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
+import 'demo_page.dart';
+import 'demo_session.dart';
 
 void main() => runApp(const HubApp());
 
@@ -41,6 +43,18 @@ class _DashboardState extends State<Dashboard> {
       final value = await channel.invokeMapMethod<String, dynamic>('status');
       if (mounted) setState(() { status = value ?? {}; });
     } catch (e) { if (mounted) setState(() => error = e.toString()); }
+  }
+  Future<void> openDemo() async {
+    setState(() { busy = true; error = ''; });
+    try {
+      await Navigator.of(context).push<void>(
+        MaterialPageRoute<void>(builder: (_) => const DemoPage()),
+      );
+    } finally {
+      try { await const DemoNative().stop(); }
+      catch (e) { if (mounted) setState(() => error = e.toString()); }
+      if (mounted) setState(() => busy = false);
+    }
   }
   Future<void> command(String name) async {
     setState(() { busy = true; error = ''; });
@@ -169,6 +183,8 @@ class _DashboardState extends State<Dashboard> {
                     'Einstellungen > Apps > Family Sync Hub > Speicher > '
                     'Daten löschen kannst du den Hub vollständig zurücksetzen. '
                     'Dabei gehen die Hub-Daten und Kopplungen verloren. '
+                    'Der Demo-Modus verwendet getrennte Beispieldaten im Arbeitsspeicher; '
+                    'diese werden beim Beenden verworfen. '
                     'Die Play-Version schließt App-Daten von der automatischen '
                     'Android-Sicherung und Geräteübertragung aus. '
                     'Kontakt: siehe Google-Play-Store-Eintrag.',
@@ -186,7 +202,12 @@ class _DashboardState extends State<Dashboard> {
         ],
       ),
       body: SafeArea(top: false, child: ListView(padding: const EdgeInsets.all(16), children: [
-        const Text('Version 0.3.7'),
+        const Text('Version 0.3.8'),
+        OutlinedButton.icon(
+          onPressed: busy ? null : openDemo,
+          icon: const Icon(Icons.science_outlined),
+          label: const Text('Demo-Modus / Demo mode'),
+        ),
         Card(child: Column(children: [
           ListTile(leading: Icon(running ? Icons.check_circle : Icons.stop_circle, color: running ? Colors.teal : Colors.grey), title: Text(running ? (ip.isEmpty ? 'Dienst aktiv – Server wartet' : 'Hub aktiv') : 'Hub gestoppt')),
           field('WLAN-IP', ip.isEmpty ? '–' : ip),

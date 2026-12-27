@@ -58,3 +58,24 @@ mit dem separaten Upload-Schlüssel signiertes AAB. Siehe PLAY_STORE.md.
 Der HTTPS-Dienst, das Datenbankschema, die Kopplungsidentität und die
 Rollenvergabe bleiben unverändert. Neu: API 36, Datenschutzhinweis,
 Release-Backup-Ausschluss und korrigierte Versionsanzeige.
+
+## 0.3.8 – integrierter Demo-Modus
+
+Über **Demo-Modus / Demo mode** auf dem Dashboard können alle Nutzer den
+Datenfluss ohne zweites Gerät, WLAN oder Konto ausprobieren. **Demo starten**
+koppelt zwei interne Beispiel-Clients (App Küchenzauber), legt ein Rezept
+an und ruft es ab. Push, Pull, eine serverseitig abgelehnte Schreibanfrage
+(HTTP 403) und ein echter Revisionskonflikt sind interaktiv nachvollziehbar.
+DE/EN umschaltbar. Siehe DEMO_TEST.md für die Abnahme und Reviewer-Hinweise.
+
+Die Demo verwendet die unveränderten API-Routen des echten Hub-Servers,
+einen ausschließlich an 127.0.0.1 gebundenen temporären HTTPS-Port,
+Zertifikat-Pinning, eigene zufällige Pairing-Codes und Tokens, einen
+separaten TLS-Schlüssel und eine SQLite-In-Memory-Datenbank. Sie nutzt
+keinen Foreground-Service, mDNS oder echte Hub-Präferenzen. Demo-Tokens,
+Kopplungen und Daten werden nicht dauerhaft gespeichert; beim Verlassen
+wird der Demo-Server geschlossen und sein TLS-Schlüssel entfernt (nach
+erzwungenem Prozessabbruch spätestens beim nächsten Demo-Start).
+Der reguläre WLAN-Hub bleibt separat nutzbar. Es gibt keine Änderung
+der produktiven SQLite-Schemaversion oder des produktiven TLS-Alias.
+Der Test-Client und die Client-Bibliothek bleiben unverändert bei 0.3.5.

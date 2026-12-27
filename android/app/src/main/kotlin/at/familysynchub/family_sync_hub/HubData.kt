@@ -8,7 +8,7 @@ import org.json.JSONObject
 import org.json.JSONArray
 
 /** Local durable storage. All remote access must pass the scope ACL. */
-class HubData(context: Context) : SQLiteOpenHelper(context.applicationContext, "family_sync.db", null, 2) {
+class HubData(context: Context, internal val inMemory: Boolean = false) : SQLiteOpenHelper(context.applicationContext, if (inMemory) null else "family_sync.db", null, 2) {
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("CREATE TABLE scopes(app TEXT NOT NULL, scope TEXT NOT NULL, PRIMARY KEY(app,scope))")
         db.execSQL("CREATE TABLE grants(device TEXT NOT NULL, app TEXT NOT NULL, scope TEXT NOT NULL, mode TEXT NOT NULL CHECK(mode IN ('read','write')), PRIMARY KEY(device,app,scope))")

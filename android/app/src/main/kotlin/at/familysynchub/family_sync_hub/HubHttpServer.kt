@@ -2,19 +2,34 @@ package at.familysynchub.family_sync_hub
 
 import java.net.*
 import java.util.concurrent.*
+import java.util.concurrent.atomic.AtomicLong
 import org.json.JSONObject
 
-class HubHttpServer(private val address: InetAddress, private val security: HubSecurity, private val data: HubData) {
+class HubHttpServer(
+    private val address: InetAddress,
+    private val security: HubSecurity,
+    private val data: HubData,
+    private val port: Int = 8765,
+    private val demo: Boolean = false
+) {
+    init {
+        require(security.demo == demo && data.inMemory == demo)
+        require(if (demo) address.isLoopbackAddress && port == 0 else port == 8765)
+    }
+    private val demoRequests = AtomicLong()
+    private val started = android.os.SystemClock.elapsedRealtime()
+    val boundPort: Int get() = socket.localPort
     private val socket = security.socket()
     private val workers = ThreadPoolExecutor(4, 4, 0, TimeUnit.SECONDS, ArrayBlockingQueue(8))
     private val clients = ConcurrentHashMap.newKeySet<Socket>()
     fun start() {
-        try { socket.reuseAddress = true; socket.bind(InetSocketAddress(address, 8765)) } catch (e: Exception) { close(); throw e }
+        try { socket.reuseAddress = true; socket.bind(InetSocketAddress(address, port)) } catch (e: Exception) { close(); throw e }
         Thread {
             while (!socket.isClosed) {
                 try {
                     val client = socket.accept(); clients.add(client)
-                    try { workers.execute { try { handle(client) } catch (e: Exception) { HubState.log("HTTPS: ${e.javaClass.simpleName}: ${e.message}"); android.util.Log.e("FamilySyncHub", "HTTPS error", e) } finally { clients.remove(client); client.close() } } }
+                    if (socket.isClosed) { clients.remove(client); client.close(); break }
+                    try { workers.execute { try { handle(client) } catch (e: Exception) { if (!demo) HubState.log("HTTPS: ${e.javaClass.simpleName}: ${e.message}"); android.util.Log.e("FamilySyncHub", if (demo) "Demo HTTPS error" else "HTTPS error", e) } finally { clients.remove(client); client.close() } } }
                     catch (_: RejectedExecutionException) { clients.remove(client); client.close() }
                 } catch (_: Exception) { if (socket.isClosed) break }
             }
@@ -34,7 +49,7 @@ class HubHttpServer(private val address: InetAddress, private val security: HubS
         if (tail != 0x0d0a0d0a) return
         val parts = header.toString("US-ASCII").substringBefore("\r\n").split(' ')
         if (parts.size != 3) return
-        HubState.requests.incrementAndGet()
+        if (demo) demoRequests.incrementAndGet() else HubState.requests.incrementAndGet()
         val path = parts[1]
         var code = if (parts[0] != "GET") "405 Method Not Allowed" else if (path == "/api/v1/health" || path == "/api/v1/status") "200 OK" else "404 Not Found"
         var json = JSONObject()
@@ -131,13 +146,17 @@ class HubHttpServer(private val address: InetAddress, private val security: HubS
             code = if (security.authorized(headers["authorization"]?.removePrefix("Bearer ") ?: "", app)) "200 OK" else "403 Forbidden"
         }
         if (code.startsWith("200")) {
-            json.put("status", "ok").put("name", "Family Sync Hub").put("version", "0.3.7")
-            if (path.endsWith("status")) json.put("uptime", HubState.snapshot()["uptime"]).put("requests", HubState.requests.get())
+            json.put("status", "ok").put("name", "Family Sync Hub").put("version", "0.3.8")
+            if (path.endsWith("status")) {
+                if (demo) json.put("uptime", (android.os.SystemClock.elapsedRealtime() - started)/1000).put("requests", demoRequests.get())
+                else json.put("uptime", HubState.snapshot()["uptime"]).put("requests", HubState.requests.get())
+            }
         } else if (!code.startsWith("201")) json.put("error", code)
         val body = json.toString().toByteArray(Charsets.UTF_8)
         val output = client.getOutputStream()
         output.write("HTTP/1.1 $code\r\nContent-Type: application/json\r\nContent-Length: ${body.size}\r\nConnection: close\r\nCache-Control: no-store\r\n\r\n".toByteArray(Charsets.US_ASCII)); output.write(body); output.flush()
     }
+    fun awaitClosed(): Boolean = workers.awaitTermination(5, TimeUnit.SECONDS)
     fun close() { try { socket.close() } catch (_: Exception) {}; workers.shutdownNow(); clients.forEach { try { it.close() } catch (_: Exception) {} }; clients.clear() }
 }
 

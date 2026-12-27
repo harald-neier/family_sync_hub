@@ -1,10 +1,10 @@
-# Family Sync Hub – erster interner Play-Test
+# Family Sync Hub – Google Play
 
-Version 0.3.7+12, Basis 0.3.6+11 (Voc-Wizard-Rollen).
+Version 0.3.8+14, Basis 0.3.7+12 (erster interner Play-Test).
 Android-Paket: `at.familysynchub.family_sync_hub`.
 Nur der Hub, nicht die Referenz-Test-App, wird hochgeladen.
-Die API, SQLite-Migrationen, TLS-Identität und Berechtigungslogik sind
-bis auf die Versionsausgabe unverändert. Ziel-API 36; compileSdk
+Produktive API, SQLite-Schema, TLS-Identität und Berechtigungslogik bleiben erhalten.
+Neu ist der isolierte Demo-Modus; siehe DEMO_TEST.md. Ziel-API 36; compileSdk
 mindestens 36. Der bisherige Debug-Build bleibt verfügbar.
 Diese Version enthält zusätzlich einen lokalen Datenschutzhinweis.
 Der Release-Manifest schließt App-Daten von Android Auto Backup und
@@ -13,14 +13,14 @@ Es gibt keinen Export des Hub-Speichers in dieser Version.
 
 ## 1. Patch anwenden und Upload-Key einmalig erstellen
 
-Prüfe zuerst, dass der lokale Branch auf 0.3.6+11 basiert
+Prüfe zuerst, dass der lokale Branch auf 0.3.7+12 basiert
 und keine neueren Änderungen überschrieben werden. Auf Windows:
 
 ```powershell
 cd C:\dev\projects\family_sync_hub
 git status --short
 Get-Content .\pubspec.yaml | Select-String '^version:'
-Expand-Archive "$env:USERPROFILE\Downloads\family_sync_hub_0.3.7_play_patch.zip" -DestinationPath . -Force
+Expand-Archive "$env:USERPROFILE\Downloads\family_sync_hub-0.3.8-source.zip" -DestinationPath . -Force
 
 # Nur wenn JAVA_HOME/Path noch nicht gesetzt sind:
 $env:JAVA_HOME = "C:\Program Files\Android\Android Studio\jbr"
@@ -57,11 +57,11 @@ Es prüft die JAR-Signatur sowie den SHA-256-Zertifikatsfingerabdruck
 gegen den angegebenen PKCS12-Schlüssel. Kein Fallback auf Debug-Key.
 
 Erwartete Datei im Projekt-Root:
-`family_sync_hub_0.3.7-build12_play.aab`.
+`family_sync_hub_0.3.8-build14_play.aab`.
 
 Den Android SDK Platform 36 und eine vollständige JDK-Installation
 mit keytool/jarsigner verwenden (wie bei Voc Wizard).
-Die ZIP ist ein Quellcode-Patch; das kompilierte AAB und die Flutter-,
+Die ZIP enthält den vollständigen Quellcode; das kompilierte AAB und die Flutter-,
 Gradle- und PowerShell-Laufzeittests müssen am Entwicklungs-PC erfolgen.
 
 ## 3. Lokale und Play-Abnahme
@@ -109,9 +109,8 @@ Datensynchronisierung wird eine kompatible Client-App benötigt.
 
 Versionshinweise:
 <de-DE>
-Erste interne Google-Play-Testversion von Family Sync Hub.
-Lokaler HTTPS-Dienst, QR-Kopplung, gerätebezogene Freigaben und
-Rollen für Voc Wizard.
+Integrierter Demo-Modus mit Beispieldaten, sicherer lokaler Kopplung,
+Push/Pull, Freigaben und Konfliktbehandlung – ohne zweites Gerät.
 </de-DE>
 
 Vor einem geschlossenen/öffentlichen Test: Store-Icon (vorhanden im
@@ -153,24 +152,28 @@ video URL for declared foreground-service types. Do not invent a URL.
 
 ## 6. Reviewer access
 
-Example instructions for Family Sync Hub (English):
-No account needed. On the dashboard tap Hub starten while connected
-to Wi-Fi, then Gerät koppeln to generate a one-time QR code. On a
-second Android device with Voc Wizard, open Settings > Family Sync Hub
-and pair by scanning the code. Back in the hub, select Voc Wizard
-under Gekoppelte Apps, tap the lock, choose Lern-App, and save.
-Sync the sample vocabulary in Voc Wizard. Stop the hub from the
-dashboard or notification. A companion app/device is required for
-end-to-end LAN testing.
+English reviewer instructions (built-in demo, also available to all users):
+No account, second device, Wi-Fi connection or companion app is needed
+to try the built-in demo. On the dashboard tap "Demo-Modus / Demo mode",
+switch to English using the EN button if necessary, then tap "Start demo".
+Two built-in clients securely pair with a separate local HTTPS server.
+Tap "A: Send +1 serving (Push)" and "B: Fetch changes (Pull)" to see the
+recipe update. Tap "B: Try writing" to verify that the read-only client's
+write is rejected. Tap "Send stale revision" to demonstrate a conflict,
+then choose either resolution. Tap "Exit demo" to discard the sample data.
+The demo uses the actual Hub API, pairing, permission checks and an
+isolated in-memory database. It does not activate the Wi-Fi foreground
+service or access real family data.
 
-Once the Hub test is actually available, refer to the real package
-and tester link in a support request for Voc Wizard. Internal test
-access is restricted to eligible accounts; the reviewer is not
-automatically a tester, and the availability of two devices is unknown.
-The built-in Voc Wizard demo remains independently usable. Ask Play
-support whether the demo plus companion test setup suffices for the
-access declaration, rather than asserting unrestricted access
-before it is confirmed. Do not expose the real home LAN hub publicly.
+For testing the regular LAN foreground-service functionality, Wi-Fi and
+a compatible app on a second device are still needed: start the real Hub
+with "Hub starten", tap "Gerät koppeln", scan the one-time QR code in the
+companion app and test synchronization. The demo is not a replacement
+for the actual foreground-service declaration/video.
+
+The demo's existence does not guarantee Play approval. In the Console,
+describe the actual architecture and provide real available test access
+and the declaration video, if requested.
 
 ## References
 

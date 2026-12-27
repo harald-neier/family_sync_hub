@@ -1,7 +1,7 @@
 name: family_sync_hub
 description: Local family synchronization hub
 publish_to: none
-version: 0.3.7+12
+version: 0.3.8+14
 environment:
   sdk: ^3.14.0
 dependencies:
@@ -9,6 +9,7 @@ dependencies:
     sdk: flutter
   material_ui: ^1.13.0
   qr_flutter: ^4.1.0
+  crypto: ^3.0.8
 dev_dependencies:
   flutter_test:
     sdk: flutter

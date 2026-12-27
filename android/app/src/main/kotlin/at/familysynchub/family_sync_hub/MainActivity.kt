@@ -8,8 +8,24 @@ import android.provider.Settings
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
+import java.util.concurrent.Executors
 
 class MainActivity : FlutterActivity() {
+    private val demoExecutor = Executors.newSingleThreadExecutor()
+    private val demo by lazy { HubDemo(applicationContext) }
+    private var demoChannel: MethodChannel? = null
+
+    override fun onDestroy() {
+        demoChannel?.setMethodCallHandler(null)
+        demoExecutor.execute {
+            try { demo.close() } catch (e: Exception) {
+                android.util.Log.w("FamilySyncHub", "Demo cleanup failed", e)
+            }
+        }
+        demoExecutor.shutdown()
+        super.onDestroy()
+    }
+
     override fun onResume() {
         super.onResume()
         if (HubService.desired(this) && !HubState.running) {
@@ -25,6 +41,24 @@ class MainActivity : FlutterActivity() {
     }
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        demoChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "family_sync_hub/demo").also { channel ->
+            channel.setMethodCallHandler { call, result ->
+                demoExecutor.execute {
+                    try {
+                        val value: Any? = when (call.method) {
+                            "start" -> demo.start()
+                            "pairing" -> demo.pairing()
+                            "readOnly" -> { demo.setReadOnly(call.arguments as String); null }
+                            "stop" -> { demo.close(); null }
+                            else -> { runOnUiThread { result.notImplemented() }; return@execute }
+                        }
+                        runOnUiThread { result.success(value) }
+                    } catch (e: Exception) {
+                        runOnUiThread { result.error("DEMO", e.message ?: e.javaClass.simpleName, null) }
+                    }
+                }
+            }
+        }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "family_sync_hub/control").setMethodCallHandler { call, result ->
             try {
                 when (call.method) {
