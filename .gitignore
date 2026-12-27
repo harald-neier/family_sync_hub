@@ -55,3 +55,15 @@ app.*.map.json
 **/.dart_tool/
 
 /packages/family_sync_client/pubspec.lock
+
+# Play signing and generated Android bundles
+*.p12
+*.pfx
+*.aab
+**/key.properties
+
+*.jks
+*.keystore
+*.pem
+*.key
+.env

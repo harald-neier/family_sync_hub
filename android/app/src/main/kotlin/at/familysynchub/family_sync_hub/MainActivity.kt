@@ -41,6 +41,14 @@ class MainActivity : FlutterActivity() {
                     "pairing" -> result.success(HubSecurity(this).pairing())
                     "revoke" -> { HubSecurity(this).revoke(call.arguments as String); result.success(null) }
                     "permissions" -> { HubSecurity(this).permissions(call.argument<String>("id")!!, call.argument<String>("apps")!!); result.success(null) }
+                    "vocRole" -> {
+                        val id = call.argument<String>("id")!!
+                        val role = call.argument<String>("role")!!
+                        val devices = HubSecurity(this).snapshot()["devices"] as List<*>
+                        require(devices.any { it is Map<*,*> && it["id"] == id && (it["apps"] as String).split(',').contains("voc_wizard") })
+                        HubData(this).use { it.vocRole(id,role) }
+                        result.success(null)
+                    }
                     "scopeGrants" -> result.success(HubData(this).use { it.grants(call.arguments as String) })
                     "scopeGrant" -> {
                         HubData(this).use { it.grant(call.argument<String>("id")!!, call.argument<String>("app")!!, call.argument<String>("scope")!!, call.argument<String>("mode")!!) }

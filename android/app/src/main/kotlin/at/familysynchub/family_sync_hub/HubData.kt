@@ -76,6 +76,34 @@ class HubData(context: Context) : SQLiteOpenHelper(context.applicationContext, "
         buildList { while(c.moveToNext()) add(mapOf("app" to c.getString(0), "scope" to c.getString(1), "mode" to c.getString(2))) }
     }
     fun mode(device: String, app: String, scope: String): String? = readableDatabase.rawQuery("SELECT mode FROM grants WHERE device=? AND app=? AND scope=?", arrayOf(device,app,scope)).use { if(it.moveToFirst()) it.getString(0) else null }
+    fun currentRecord(app: String, scope: String, collection: String, id: String): JSONObject {
+        valid(collection); valid(id)
+        val record = readableDatabase.rawQuery("SELECT revision,deleted,payload FROM records WHERE app=? AND scope=? AND collection=? AND record_id=?", arrayOf(app,scope,collection,id)).use { c ->
+            if(c.moveToFirst()) JSONObject().put("collection",collection).put("recordId",id).put("revision",c.getLong(0)).put("deleted",c.getInt(1)!=0).put("payload",JSONObject(c.getString(2))) else null
+        }
+        return JSONObject().put("record",record ?: JSONObject.NULL)
+    }
+    fun manifestIds(app: String, scope: String, after: String): JSONObject {
+        if(after.isNotEmpty()) valid(after)
+        val ids = JSONArray(); var more = false
+        readableDatabase.rawQuery("SELECT record_id FROM records WHERE app=? AND scope=? AND collection='manifest' AND deleted=0 AND record_id>? ORDER BY record_id LIMIT 51",arrayOf(app,scope,after)).use { c ->
+            while(c.moveToNext()) { if(ids.length()==50) { more=true; break }; ids.put(c.getString(0)) }
+        }
+        return JSONObject().put("ids",ids).put("hasMore",more)
+    }
+    fun vocRole(device: String, role: String) {
+        require(role in listOf("none","parent","learner"))
+        val mode = when(role) { "parent" -> "read"; "learner" -> "write"; else -> "none" }
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            // Role replaces earlier Voc Wizard grants, without touching other apps or data.
+            db.delete("grants","device=? AND app=?",arrayOf(device,"voc_wizard"))
+            grant(device,"voc_wizard","vw_catalog_v2",mode)
+            grant(device,"voc_wizard","vw_progress_v2",mode)
+            db.setTransactionSuccessful()
+        } finally { db.endTransaction() }
+    }
     fun records(app: String, scope: String): JSONArray = readableDatabase.rawQuery("SELECT collection,record_id,revision,updated_at,updated_by,deleted,payload FROM records WHERE app=? AND scope=? ORDER BY collection,record_id LIMIT 100", arrayOf(app,scope)).use { c ->
         JSONArray().apply { while(c.moveToNext()) put(JSONObject().put("collection",c.getString(0)).put("recordId",c.getString(1)).put("revision",c.getLong(2)).put("updatedAt",c.getLong(3)).put("updatedBy",c.getString(4)).put("deleted",c.getInt(5)!=0).put("payload",JSONObject(c.getString(6)))) }
     }

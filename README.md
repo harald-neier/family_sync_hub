@@ -32,3 +32,29 @@ Nach `client.initialize()` und erfolgreicher Kopplung einen `AutoSyncController(
 
 ## 0.3.4 – App-zentrierte Kopplung
 Neue Clients senden appId bei der Kopplung. Kühlschrank und Küchenzauber erhalten shared/write automatisch. Voc Wizard und unbekannte Apps benötigen Scope-Freigaben. Alt-Kopplungen behalten ihre Rechte; ältere Clients ohne appId benötigen weiterhin manuelle Freigaben.
+
+
+## 0.3.5 - App-Icons
+
+Neue Android-Launcher-Icons fuer Hub und Test-Client in allen fuenf Pixeldichten. Originalbilder unter assets/icon/launcher.png im jeweiligen App-Projekt. Keine Aenderung der Synchronisationslogik.
+
+## 0.3.6 – Rollen für Voc Wizard
+
+Im Gerätebereich Voc Wizard am Schloss die Rolle wählen: Lern-App
+(gemeinsamer Lernstoff schreiben, eigener Fortschritt schreiben/lesen),
+Parent (nur Lesen) oder keine Datenfreigabe. Die Rollen betreffen die
+Datenbereiche vw_catalog_v2 und vw_progress_v2. Bestehende Kopplungen
+bleiben erhalten; einmalige Rollenfreigabe nötig. Andere Apps und deren
+bisherige allgemeine Datenbereich-Freigaben werden nicht verändert.
+Spezielle Endpunkte record/manifests im bestehenden Sync-Pfad lesen
+aktuelle Datensätze, ohne das gesamte Änderungsjournal auszulesen.
+
+## 0.3.7 – Google Play Vorbereitung
+
+Der Hub veröffentlicht ausschließlich das bestehende Paket
+at.familysynchub.family_sync_hub; der separate Test-Client bleibt
+ein Debug-Werkzeug. `build_play.ps1` erstellt nach Analyse und Tests ein
+mit dem separaten Upload-Schlüssel signiertes AAB. Siehe PLAY_STORE.md.
+Der HTTPS-Dienst, das Datenbankschema, die Kopplungsidentität und die
+Rollenvergabe bleiben unverändert. Neu: API 36, Datenschutzhinweis,
+Release-Backup-Ausschluss und korrigierte Versionsanzeige.

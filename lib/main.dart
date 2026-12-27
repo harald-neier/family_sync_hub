@@ -48,7 +48,32 @@ class _DashboardState extends State<Dashboard> {
     catch (e) { if (mounted) setState(() => error = e.toString()); }
     finally { if (mounted) setState(() => busy = false); }
   }
+  Future<void> editVocRole(String id) async {
+    try {
+      final grants = await channel.invokeListMethod<dynamic>('scopeGrants', id) ?? [];
+      String? modeFor(String scope) {
+        for (final g in grants) {
+          if (g['app']=='voc_wizard' && g['scope']==scope) return g['mode'] as String;
+        }
+        return null;
+      }
+      final catalog=modeFor('vw_catalog_v2'), progress=modeFor('vw_progress_v2');
+      var role = catalog==progress ? (catalog=='write' ? 'learner' : catalog=='read' ? 'parent' : 'none') : 'none';
+      if(!mounted)return;
+      final saved = await showDialog<bool>(context:context,builder:(c)=>StatefulBuilder(builder:(c,update)=>AlertDialog(
+        title:const Text('Voc Wizard – Geräterolle'),
+        content:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,children:[
+          for(final entry in {'learner':'Lern-App – Lernstoff teilen, eigenen Fortschritt senden','parent':'Parent – Lernstoff und Fortschritte lesen','none':'Keine Datenfreigabe'}.entries)
+            ListTile(title:Text(entry.value),leading:Icon(role==entry.key?Icons.radio_button_checked:Icons.radio_button_unchecked),onTap:()=>update(()=>role=entry.key)),
+        ])),
+        actions:[TextButton(onPressed:()=>Navigator.pop(c,false),child:const Text('Abbrechen')),FilledButton(onPressed:()=>Navigator.pop(c,true),child:const Text('Speichern'))],
+      )));
+      if(saved==true) await channel.invokeMethod<void>('vocRole',{'id':id,'role':role});
+    } catch(e) { if(mounted)setState(()=>error=e.toString()); }
+  }
   Future<void> editScopes(String id, String app) async {
+    if(app=='voc_wizard') { await editVocRole(id); return; }
+
     final scope = TextEditingController(text: 'shared');
     String mode = 'none';
     try {
@@ -121,9 +146,47 @@ class _DashboardState extends State<Dashboard> {
     final events = (status['events'] as List?) ?? [];
     final issue = status['error'] as String? ?? '';
     return Scaffold(
-      appBar: AppBar(title: const Text('Family Sync Hub')),
+      appBar: AppBar(
+        title: const Text('Family Sync Hub'),
+        actions: [
+          IconButton(
+            tooltip: 'Datenschutz',
+            icon: const Icon(Icons.privacy_tip_outlined),
+            onPressed: () => showDialog<void>(
+              context: context,
+              builder: (context) => AlertDialog(
+                title: const Text('Datenschutz'),
+                content: const SingleChildScrollView(
+                  child: Text(
+                    'Der Hub speichert Gerätezuordnungen, Freigaben und die '
+                    'von gekoppelten Apps übertragenen Daten lokal auf diesem Gerät. '
+                    'Dazu können je nach App Lernfortschritte, Namen und eigene '
+                    'Inhalte gehören. Der Dienst überträgt Daten über HTTPS '
+                    'an freigegebene Geräte im lokalen Netzwerk. Der Hub nutzt '
+                    'keinen eigenen Cloud-Dienst und enthält keine Werbung. '
+                    'Die Kopplung kann jederzeit widerrufen werden; vorhandene '
+                    'Hub-Daten bleiben dabei gespeichert. Über Android '
+                    'Einstellungen > Apps > Family Sync Hub > Speicher > '
+                    'Daten löschen kannst du den Hub vollständig zurücksetzen. '
+                    'Dabei gehen die Hub-Daten und Kopplungen verloren. '
+                    'Die Play-Version schließt App-Daten von der automatischen '
+                    'Android-Sicherung und Geräteübertragung aus. '
+                    'Kontakt: siehe Google-Play-Store-Eintrag.',
+                  ),
+                ),
+                actions: [
+                  TextButton(
+                    onPressed: () => Navigator.pop(context),
+                    child: const Text('Schließen'),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
       body: SafeArea(top: false, child: ListView(padding: const EdgeInsets.all(16), children: [
-        const Text('Version 0.3.4'),
+        const Text('Version 0.3.7'),
         Card(child: Column(children: [
           ListTile(leading: Icon(running ? Icons.check_circle : Icons.stop_circle, color: running ? Colors.teal : Colors.grey), title: Text(running ? (ip.isEmpty ? 'Dienst aktiv – Server wartet' : 'Hub aktiv') : 'Hub gestoppt')),
           field('WLAN-IP', ip.isEmpty ? '–' : ip),

@@ -61,17 +61,47 @@ class HubHttpServer(private val address: InetAddress, private val security: HubS
             else {
                 val (app, scope, action) = segments
                 val mode = data.mode(device,app,scope)
+                val vocCatalog = app == "voc_wizard" && scope == "vw_catalog_v2"
+                val vocProgress = app == "voc_wizard" && scope == "vw_progress_v2"
+                val special = vocCatalog || vocProgress
                 if (mode == null || (action == "push" && mode != "write")) code = "403 Forbidden"
                 else if (parts[0] != "POST") code = "405 Method Not Allowed"
-                else if (action !in listOf("push","pull")) code = "404 Not Found"
+                else if (action !in (if(special) listOf("push","record","manifests") else listOf("push","pull"))) code = "404 Not Found"
+                else if (action == "manifests" && (!vocProgress || mode != "read")) code = "403 Forbidden"
                 else {
                     val n = headers["content-length"]?.toIntOrNull() ?: 0
                     if (n !in 1..65536 || headers.containsKey("transfer-encoding")) code = "400 Bad Request"
                     else try {
                         val bytes = ByteArray(n); java.io.DataInputStream(input).readFully(bytes)
                         val request = JSONObject(String(bytes,Charsets.UTF_8))
-                        json = if(action == "push") data.push(device,app,scope,request) else data.pull(app,scope,request.getLong("cursor"))
-                        code = "201 Created"
+                        fun allowedRecord(collection: String, id: String): Boolean {
+                            if(!special) return true
+                            val root = if(vocCatalog) "catalog" else if(mode=="write") "p_$device" else ""
+                            return if(vocProgress && mode=="read") {
+                                collection in listOf("manifest","chunk") && id.matches(Regex("p_[A-Za-z0-9_-]{1,98}"))
+                            } else if(collection=="manifest") id==root
+                            else collection=="chunk" && id.startsWith(root+"_") && id.removePrefix(root+"_").matches(Regex("[0-9a-f]{48}"))
+                        }
+                        if(action=="push" && special) {
+                            val items = request.getJSONArray("changes")
+                            require(items.length() in 1..50)
+                            for(i in 0 until items.length()) {
+                                val item=items.getJSONObject(i)
+                                if(!allowedRecord(item.getString("collection"),item.getString("recordId")) || item.optBoolean("deleted",false) || (item.getString("collection")=="chunk" && item.getLong("baseRevision")!=0L)) {
+                                    code="403 Forbidden"; break
+                                }
+                            }
+                            if(code!="403 Forbidden") { json=data.push(device,app,scope,request); code="201 Created" }
+                        } else if(action=="record") {
+                            val collection=request.getString("collection"); val id=request.getString("recordId")
+                            if(!allowedRecord(collection,id)) code="403 Forbidden"
+                            else { json=data.currentRecord(app,scope,collection,id); code="201 Created" }
+                        } else if(action=="manifests") {
+                            json=data.manifestIds(app,scope,request.getString("after")); code="201 Created"
+                        } else {
+                            json=if(action=="push") data.push(device,app,scope,request) else data.pull(app,scope,request.getLong("cursor"))
+                            code="201 Created"
+                        }
                     } catch (e: org.json.JSONException) { code = "400 Bad Request"; json.put("detail", e.message ?: "Invalid JSON") } catch (e: IllegalArgumentException) { code = "400 Bad Request"; json.put("detail", e.message ?: "Invalid request") }
                 }
             }
@@ -84,7 +114,7 @@ class HubHttpServer(private val address: InetAddress, private val security: HubS
             else {
                 val (app, scope) = segments
                 val mode = data.mode(device, app, scope)
-                if (mode == null || (parts[0] == "POST" && mode != "write")) code = "403 Forbidden"
+                if ((app=="voc_wizard" && scope in listOf("vw_catalog_v2","vw_progress_v2")) || mode == null || (parts[0] == "POST" && mode != "write")) code = "403 Forbidden"
                 else if (parts[0] == "GET") { json.put("records", data.records(app,scope)); code = "200 OK" }
                 else if (parts[0] == "POST") {
                     val n = headers["content-length"]?.toIntOrNull() ?: 0
@@ -101,7 +131,7 @@ class HubHttpServer(private val address: InetAddress, private val security: HubS
             code = if (security.authorized(headers["authorization"]?.removePrefix("Bearer ") ?: "", app)) "200 OK" else "403 Forbidden"
         }
         if (code.startsWith("200")) {
-            json.put("status", "ok").put("name", "Family Sync Hub").put("version", "0.3.2")
+            json.put("status", "ok").put("name", "Family Sync Hub").put("version", "0.3.7")
             if (path.endsWith("status")) json.put("uptime", HubState.snapshot()["uptime"]).put("requests", HubState.requests.get())
         } else if (!code.startsWith("201")) json.put("error", code)
         val body = json.toString().toByteArray(Charsets.UTF_8)
